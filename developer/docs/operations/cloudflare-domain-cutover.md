@@ -245,16 +245,27 @@ step says otherwise.
 ```sh
 cd platform/infra/terraform-cognito-federation/prod/cognito
 terragrunt init
-terragrunt plan     # expect only the three callback_urls changes
+terragrunt plan     # three callbacks + the public argocd-cli client
 terragrunt apply
+terragrunt output argocd_cli_client_id
 ```
 
 The callback URLs are now:
 
 - `https://login.settleman.uk/callback` (Pinniped client)
 - `https://tekton.settleman.uk/oauth2/callback` (oauth2-proxy client)
-- `https://argocd.settleman.uk/auth/callback` (ArgoCD client)
-- `http://localhost:8085/auth/callback` (separate public `argocd-cli` client; its ID is `oidc.config.cliClientID`)
+- `https://argocd.settleman.uk/auth/callback` (confidential `argocd` UI client)
+- `http://localhost:8085/auth/callback` (public `argocd-cli` client, used by `argocd login --sso`)
+
+Put the `argocd_cli_client_id` output into the live
+`secrets/argocd-secrets.yaml` under `configs.cm.oidc.config` as
+`cliClientID`, then re-apply ArgoCD:
+
+```sh
+cd platform/cicd/cicd-argocd
+helmfile -l stage=argocd apply
+kubectl -n argo rollout restart deploy/argocd-server
+```
 
 ### 6.2 IAM Identity Center portal tiles (console)
 
