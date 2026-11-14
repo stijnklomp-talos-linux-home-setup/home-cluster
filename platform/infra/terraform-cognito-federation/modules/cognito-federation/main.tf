@@ -157,6 +157,19 @@ resource "aws_cognito_identity_provider" "iic_saml" {
     email          = "email"
     email_verified = "true"
   }
+
+  lifecycle {
+    # AWS derives these keys from the SAML metadata and writes them into
+    # provider_details. They are not configurable, so a plain plan would try
+    # to remove them on every run (and could break the AWS SSO federation).
+    # Ignore only the computed keys: MetadataFile changes (IIC certificate or
+    # metadata rotation) still apply.
+    ignore_changes = [
+      provider_details["ActiveEncryptionCertificate"],
+      provider_details["SLORedirectBindingURI"],
+      provider_details["SSORedirectBindingURI"],
+    ]
+  }
 }
 
 # Second IIC SAML IdP for the ArgoCD portal tile (separate IIC SAML
@@ -175,6 +188,15 @@ resource "aws_cognito_identity_provider" "iic_saml_argocd" {
   attribute_mapping = {
     email          = "email"
     email_verified = "true"
+  }
+
+  lifecycle {
+    # Same AWS-computed SAML metadata keys as the Tekton IdP; see iic_saml.
+    ignore_changes = [
+      provider_details["ActiveEncryptionCertificate"],
+      provider_details["SLORedirectBindingURI"],
+      provider_details["SSORedirectBindingURI"],
+    ]
   }
 }
 

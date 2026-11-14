@@ -34,3 +34,14 @@ For each new app:
 The files contain the IIC signing certificate (public) + SSO URL — safe to
 commit. Re-download + replace when IIC rotates its signing certificate or the
 app changes.
+
+## Cognito `provider_details` drift
+
+AWS derives three extra keys from the SAML metadata and writes them into the
+Cognito IdP's `provider_details`: `ActiveEncryptionCertificate`,
+`SLORedirectBindingURI` and `SSORedirectBindingURI`. They are not
+configurable. The `aws_cognito_identity_provider` resources ignore only those
+keys in `lifecycle.ignore_changes`, so a plan does not try to remove them
+(which could break the AWS SSO federation). `MetadataFile` is **not** ignored:
+re-downloading the metadata on an IIC certificate rotation still applies.
+
