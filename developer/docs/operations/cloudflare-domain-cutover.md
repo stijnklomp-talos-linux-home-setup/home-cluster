@@ -302,15 +302,16 @@ pinniped get kubeconfig \
   --concierge-authenticator-type jwt \
   --concierge-authenticator-name cognito \
   --concierge-mode ImpersonationProxy \
-  --concierge-ca-bundle /etc/ssl/certs/ca-certificates.crt \
   > kubeconfig-pinniped-$(date +%Y-%m-%d).yaml
 ```
 
-The `--concierge-ca-bundle` is the **system** bundle: the client connects to
-Cloudflare's edge certificate, which is not the same certificate the
-impersonation proxy serves on the origin. On macOS use `/etc/ssl/cert.pem`;
-on Windows export the system root store to a PEM file. The kubeconfig lives
-in `home-cluster-internal/kubernetes/sso-auth-rbac/kubeconfigs/` (gitignored).
+The CLI auto-discovers the small Let's Encrypt CA bundle advertised by the
+Concierge. Do **not** pass the full system bundle as `--concierge-ca-bundle`:
+the generated exec argument exceeds Linux's 128 KB per-argument limit and
+`kubectl` fails with `argument list too long`. If Cloudflare ever changes its
+edge CA to one that is not in the advertised chain, regenerate with a small
+bundle containing that edge CA. The kubeconfig lives in
+`home-cluster-internal/kubernetes/sso-auth-rbac/kubeconfigs/` (gitignored).
 
 ### 6.5 Clients and bookmarks
 
@@ -401,7 +402,7 @@ you may retry the cutover; delete it if you are abandoning the domain.
 | 404 from Cloudflare | The host is missing from `httpHosts` in the tunnel chart or from the Gateway listeners; both lists must match |
 | 502/503 | `kubectl -n istio-ingress get gtw,httproute,tlsroute -A`; every route must be `Accepted=True`/`ResolvedRefs=True` |
 | GitHub webhook 403/challenge | Cloudflare Bot Fight Mode or WAF is challenging GitHub; add a skip rule for `pipelines-as-code.settleman.uk`; the HMAC secret is the gate |
-| Pinniped CLI `certificate signed by unknown authority` | Regenerate the kubeconfig with `--concierge-ca-bundle` = the system bundle; the old kubeconfig embeds the origin CA |
+| Pinniped CLI `certificate signed by unknown authority` | Regenerate the kubeconfig (no `--concierge-ca-bundle`); the Concierge advertises the small Let's Encrypt chain. If the edge CA differs, use a small bundle with that CA — never the full system bundle |
 | `kubectl exec`/`port-forward` drops after ~100 s idle | Cloudflare's edge idle timeout. Keep the session active; watches reconnect automatically. For long idle streams, use an SSH/WARP path or a TCP tunnel (not configured here) |
 | Let's Encrypt rate limit | Use the ACME staging URL temporarily in `cloudflare-issuer.yaml`; do not leave it in place |
 | Cloudflare API token rejected | `kubectl -n cert-manager logs deploy/cert-manager --tail=200` and look for Cloudflare errors; the token needs `Zone:DNS:Edit` + `Zone:Zone:Read` on `settleman.uk` |

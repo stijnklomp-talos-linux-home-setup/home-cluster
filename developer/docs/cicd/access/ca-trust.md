@@ -90,10 +90,10 @@ reissued against the current root. On 2026-11-14 the public edge moved to
 Let's Encrypt `cloudflare-issuer` certificates:
 
 - The public edge hosts (`*.settleman.uk`) now chain to public roots. The
-  Pinniped kubeconfig should trust the **system CA bundle** (the generation
-  command in [access/README.md](README.md) passes it explicitly). Renewing an
-  origin certificate no longer requires re-rendering the `JWTAuthenticator` or
-  regenerating a kubeconfig.
+  Pinniped kubeconfig trusts the **small Let's Encrypt CA bundle advertised by
+  the Concierge** (`CredentialIssuer`); the generation command no longer
+  passes the system bundle. Renewing an origin certificate does not require
+  re-rendering the `JWTAuthenticator` or regenerating a kubeconfig.
 - Internal-only services that still use `home-issuer` keep the old rule: point
   Go clients at the **current** `home-root-ca` bundle.
 - Do not regenerate the root CA to fix a client. Reissue the leaf.

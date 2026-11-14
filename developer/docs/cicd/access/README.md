@@ -38,10 +38,11 @@ on the same gateway, with TLS **passthrough**. Cloudflare terminates the
 public TLS in front of them; the Gateway only matches SNI and relays the
 session.
 
-Generate a kubeconfig with the Pinniped CLI (v0.47.0+). Because Cloudflare's
-edge certificate is not the same certificate the impersonation proxy serves,
-pass a CA bundle that covers public roots (the system bundle). It also works
-on the LAN split-horizon path:
+Generate a kubeconfig with the Pinniped CLI (v0.47.0+). The Concierge
+advertises a small Let's Encrypt CA bundle that covers both the Cloudflare
+edge and the origin. It also works on the LAN split-horizon path. Do **not**
+pass the full system bundle as `--concierge-ca-bundle`: the generated exec
+argument exceeds Linux's 128 KB per-argument limit (`argument list too long`).
 
 ```sh
 pinniped get kubeconfig \
@@ -51,14 +52,12 @@ pinniped get kubeconfig \
   --concierge-authenticator-type jwt \
   --concierge-authenticator-name cognito \
   --concierge-mode ImpersonationProxy \
-  --concierge-ca-bundle /etc/ssl/certs/ca-certificates.crt \
   > kubeconfig-pinniped-$(date +%Y-%m-%d).yaml
 ```
 
-On macOS use `/etc/ssl/cert.pem` (or export the system roots); on Windows use
-the exported root store PEM. The `--concierge-ca-bundle` override is
-intentional: the CLI would otherwise embed the impersonation proxy's origin
-CA, which does not match Cloudflare's edge certificate.
+The CLI auto-discovers the advertised CA. If Cloudflare ever changes its edge
+CA to one that is not in the advertised Let's Encrypt chain, regenerate with a
+small bundle containing that edge CA; never use the full system bundle.
 
 For a direct CLI login:
 
