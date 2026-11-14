@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-01 -->
+<!-- Managed by agent: opencode | Last updated: 2026-11-14 -->
 
 # AGENTS.md (cicd-argocd)
 
@@ -20,7 +20,7 @@ Overview of this component — see `README.md` for prose.
 | Task | Command |
 |------|---------|
 | Initial admin password | `kubectl get secret -n argo argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` (local admin is break-glass only; SSO is the login path) |
-| Argocd CLI (login via SSO) | `argocd login argocd.192.168.1.200.sslip.io --sso` (server.insecure → port-forward instead if needed) |
+| Argocd CLI (login via SSO) | `argocd login argocd.settleman.uk --sso` (server.insecure → port-forward instead if needed) |
 
 ## Key files
 
@@ -36,7 +36,7 @@ Overview of this component — see `README.md` for prose.
 
 - Edge cutover (ticket #12): ArgoCD is served by the Istio Gateway `istio-internal` (`https-argocd` listener) through `charts/argocd-route`. `server.insecure: true` stays; do **not** re-enable `server.ingress` or `server.certificate` — that would recreate an ingress-nginx Ingress and a competing TLS secret.
 - The route lives in `argo` with its backend, so it needs no ReferenceGrant. The Gateway admits routes only from namespaces labelled `istio.io/edge-route: enabled` (set by `home-istio`).
-- SSO is native OIDC → Cognito (`argocd` client, AWSSSO-only) — NOT oauth2-proxy (ArgoCD v3 has no header auth; the old expose-argo chart was removed). The Cognito callback stays `https://argocd.<lb-ip>.sslip.io/auth/callback`; do not change the hostname.
+- SSO is native OIDC → Cognito (`argocd` client, AWSSSO-only) — NOT oauth2-proxy (ArgoCD v3 has no header auth; the old expose-argo chart was removed). The Cognito callback is `https://argocd.settleman.uk/auth/callback`; the hostname is part of the auth contract (Cognito client + IIC tile).
 - Cognito quirks apply (see `home-sso-auth-rbac/AGENTS.md`): no `offline_access`, no `preferred_username` — ArgoCD usernames come from the `email` claim (== `cognito:username` in this pool); `rbac.csv` maps emails.
 - `configs.cm.oidc.config` is a **block scalar from the secrets values file** — moving it back into committed values breaks the merge; keep the split (committed values has no placeholders, secrets file has the real clientID/secret).
 - Credential templates match by URL prefix — `github-creds` (org) and `github-creds-personal` (personal account) share the same classic PAT secret, so new app repos need NO per-repo creds.

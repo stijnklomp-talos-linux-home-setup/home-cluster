@@ -1,0 +1,11 @@
+# The connector is a restricted pod: non-root, read-only root filesystem,
+# no capabilities, no Kubernetes API token.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudflared
+  labels:
+    app.kubernetes.io/part-of: home-cluster
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

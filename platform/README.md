@@ -10,7 +10,7 @@ with its own `README.md` and `AGENTS.md`.
 |-------|-----------|------------------|
 | Machine | [`node/`](node/README.md) | Talos install, upgrades, node patches, schematics |
 | Cloud | [`infra/`](infra/) | Terraform: remote state (S3), Cognito federation, Talos cluster definition |
-| Cluster | [`cluster/`](cluster/) | CNI, load balancer, TLS, storage, service mesh + edge gateway |
+| Cluster | [`cluster/`](cluster/) | CNI, load balancer, TLS, storage, service mesh + edge gateway, Cloudflare Tunnel |
 | Delivery | [`cicd/`](cicd/) | Tekton, Pipelines-as-Code, npm cache, tenant platform, ArgoCD |
 | GitOps | [`gitops/`](gitops/README.md) | ApplicationSets that turn declarations into running apps |
 
@@ -26,20 +26,23 @@ Order is not optional — several components provide what the next one needs.
 4. **cert-manager** — issues `home-root-ca` and the serving certs.
 5. **Longhorn** — persistent storage, including the Verdaccio and Tekton PVCs.
 6. **Istio** (ambient) — then the edge Gateway, which is a second helmfile: `helmfile -f helmfile-edge.yaml.gotmpl`.
+7. **Cloudflare Tunnel** — `home-cloudflare-tunnel`, after the edge Gateway. It is outbound-only and publishes `*.settleman.uk`; no router port-forward or inbound firewall rule is needed. Cloudflare terminates public TLS and forwards each hostname to the Gateway.
 
 **Then the delivery layer**, in this order:
 
-7. `cicd-tekton-operator` → `cicd-tekton-pipelines-as-code` → `cicd-verdaccio` → `tenant-platform` → `cicd-argocd`.
-8. **GitOps bootstrap**, once: `kubectl apply -f gitops/bootstrap.yaml`. From then on ArgoCD owns the apps.
+8. `cicd-tekton-operator` → `cicd-tekton-pipelines-as-code` → `cicd-verdaccio` → `tenant-platform` → `cicd-argocd`.
+9. **GitOps bootstrap**, once: `kubectl apply -f gitops/bootstrap.yaml`. From then on ArgoCD owns the apps.
 
 ## Teardown order
 
 The reverse, with one trap:
 
-- Destroy the edge Gateway **first**: `cd cluster/home-istio && helmfile -f helmfile-edge.yaml.gotmpl destroy`.
+- Destroy the Cloudflare Tunnel **first** (`cd cluster/home-cloudflare-tunnel && helmfile -f helmfile.yaml.gotmpl destroy`) so public traffic stops before the origin disappears.
+- Then destroy the edge Gateway: `cd cluster/home-istio && helmfile -f helmfile-edge.yaml.gotmpl destroy`.
 - Then `helmfile -l 'stage!=crds' destroy` per directory, in reverse order.
 - Do **not** run a plain `helmfile destroy` in `home-istio`: it also uninstalls `gateway-api-crds`, which deletes the Gateway API CRDs cluster-wide and takes every Gateway/HTTPRoute/TLSRoute with it. Reserve that for abandoning Istio entirely.
 - Rollback procedure for the mesh: [`../developer/docs/operations/istio-ambient-cutover.md`](../developer/docs/operations/istio-ambient-cutover.md).
+- Public domain/tunnel runbook: [`../developer/docs/operations/cloudflare-domain-cutover.md`](../developer/docs/operations/cloudflare-domain-cutover.md).
 
 ## The tenant registry
 

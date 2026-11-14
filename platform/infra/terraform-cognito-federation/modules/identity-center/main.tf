@@ -18,7 +18,7 @@ data "aws_caller_identity" "current" {}
 locals {
   instance_arn      = data.aws_ssoadmin_instances.this.arns[0]
   identity_store_id = data.aws_ssoadmin_instances.this.identity_store_ids[0]
-  ingress_ip        = "192.168.1.200"
+  domain            = "settleman.uk"
 }
 
 # --- Permission sets -----------------------------------------------------
@@ -105,7 +105,7 @@ resource "aws_ssoadmin_account_assignment" "readonly" {
 # OIDC-only, so no working tile is possible for it.
 
 # ArgoCD — SAML 2.0 application (console-created 2026-09, imported). Start URL
-# https://argocd.192.168.1.200.sslip.io; auth chain: IIC SAML -> Cognito
+# https://argocd.settleman.uk; auth chain: IIC SAML -> Cognito
 # (pool SAML IdP AWSSSO-ARGOCD, see cognito-federation module) -> ArgoCD
 # native OIDC.
 resource "aws_ssoadmin_application" "argocd_saml" {
@@ -118,7 +118,7 @@ resource "aws_ssoadmin_application" "argocd_saml" {
     visibility = "ENABLED"
 
     sign_in_options {
-      application_url = "https://argocd.${local.ingress_ip}.sslip.io"
+      application_url = "https://argocd.${local.domain}"
       origin          = "APPLICATION"
     }
   }
@@ -154,7 +154,7 @@ resource "aws_ssoadmin_application" "tekton" {
     visibility = "ENABLED"
 
     sign_in_options {
-      application_url = "https://tekton.${local.ingress_ip}.sslip.io"
+      application_url = "https://tekton.${local.domain}"
       origin          = "APPLICATION"
     }
   }

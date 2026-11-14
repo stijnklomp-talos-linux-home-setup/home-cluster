@@ -44,6 +44,13 @@ resource "aws_cognito_user_pool_domain" "home" {
   managed_login_version = "2"
 }
 
+locals {
+  # Public DNS suffix for the Cloudflare-fronted edge. Callback URLs are part
+  # of the auth contract: they must match the hostnames served by the Istio
+  # Gateway and the Cloudflare Tunnel (home-cluster).
+  domain = "settleman.uk"
+}
+
 # --- App clients ---------------------------------------------------------
 
 # Pinniped Supervisor (OIDC IdentityProvider)
@@ -61,17 +68,17 @@ resource "aws_cognito_user_pool_client" "pinniped" {
   # Localhost flow for `pinniped login oidc` CLI
   callback_urls = [
     "http://127.0.0.1:48095/callback",
-    "https://login.192.168.1.200.sslip.io/callback",
+    "https://login.${local.domain}/callback",
   ]
-  logout_urls = ["http://127.0.0.1:48095/"]
+  logout_urls                          = ["http://127.0.0.1:48095/"]
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
   # NOTE: do NOT add "offline_access" here — Cognito rejects it with
   # ScopeDoesNotExistException. Refresh tokens come automatically from the
   # code grant (ALLOW_REFRESH_TOKEN_AUTH is set below); the Supervisor's
   # OIDCIdP must override additionalScopes to avoid requesting it.
-  allowed_oauth_scopes                 = ["openid", "email", "profile"]
-  explicit_auth_flows                  = ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  allowed_oauth_scopes = ["openid", "email", "profile"]
+  explicit_auth_flows  = ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
 }
 
 # oauth2-proxy (web UI: Tekton Dashboard)
@@ -91,7 +98,7 @@ resource "aws_cognito_user_pool_client" "oauth2_proxy" {
   depends_on = [aws_cognito_identity_provider.iic_saml]
 
   callback_urls = [
-    "https://tekton.192.168.1.200.sslip.io/oauth2/callback",
+    "https://tekton.${local.domain}/oauth2/callback",
   ]
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
@@ -115,7 +122,7 @@ resource "aws_cognito_user_pool_client" "argocd" {
   depends_on                   = [aws_cognito_identity_provider.iic_saml_argocd]
 
   callback_urls = [
-    "https://argocd.192.168.1.200.sslip.io/auth/callback",
+    "https://argocd.${local.domain}/auth/callback",
   ]
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
@@ -176,20 +183,20 @@ resource "aws_cognito_identity_provider" "iic_saml_argocd" {
 # /error until one is assigned. use_cognito_provided_values = Cognito default.
 
 resource "aws_cognito_managed_login_branding" "pinniped" {
-  user_pool_id               = aws_cognito_user_pool.home.id
-  client_id                  = aws_cognito_user_pool_client.pinniped.id
+  user_pool_id                = aws_cognito_user_pool.home.id
+  client_id                   = aws_cognito_user_pool_client.pinniped.id
   use_cognito_provided_values = true
 }
 
 resource "aws_cognito_managed_login_branding" "oauth2_proxy" {
-  user_pool_id               = aws_cognito_user_pool.home.id
-  client_id                  = aws_cognito_user_pool_client.oauth2_proxy.id
+  user_pool_id                = aws_cognito_user_pool.home.id
+  client_id                   = aws_cognito_user_pool_client.oauth2_proxy.id
   use_cognito_provided_values = true
 }
 
 resource "aws_cognito_managed_login_branding" "argocd" {
-  user_pool_id               = aws_cognito_user_pool.home.id
-  client_id                  = aws_cognito_user_pool_client.argocd.id
+  user_pool_id                = aws_cognito_user_pool.home.id
+  client_id                   = aws_cognito_user_pool_client.argocd.id
   use_cognito_provided_values = true
 }
 

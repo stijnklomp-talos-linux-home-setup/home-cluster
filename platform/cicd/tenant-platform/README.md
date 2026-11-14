@@ -349,7 +349,7 @@ the repository URL matches exactly one CR.
 
 > **Retired single-namespace path:** the `pipelines-as-code-repositories` chart
 > and its Helm release are gone (chart deleted from Git in ticket #8, release
-> uninstalled), so re-applying the PaC operator/gosmee stages cannot recreate
+> uninstalled), so re-applying the PaC operator stage cannot recreate
 > `tekton-pipelines/test-app`. The admission gate also blocks creating a
 > Repository in an unlabeled namespace such as `tekton-pipelines`.
 

@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-01 -->
+<!-- Managed by agent: opencode | Last updated: 2026-11-14 | Last verified: 2026-11-14 -->
 
 # AGENTS.md (cicd-tekton-pipelines-as-code)
 
@@ -13,9 +13,10 @@ Overview of this component — see `README.md` for prose.
 | Task | Command |
 |------|---------|
 | Expose | `helmfile -l stage=expose-operator apply` |
-| Webhook relay (gosmee) | `helmfile -l stage=gosmee apply` — GitHub → `hook.pipelinesascode.com` → PaC controller (no domain needed) |
+| GitHub App webhook | Configure `https://pipelines-as-code.settleman.uk` in the GitHub App; no in-cluster relay |
 | Repository CRs | `cd ../tenant-platform && helmfile -l stage=tenancy apply` (this component no longer renders Repository CRs) |
 | GitHub App secret | `kubectl apply -f secrets/pipelines-as-code-github-secrets.yaml` (fill from example first) |
+| Retire the old relay | `helm uninstall gosmee-client -n default` (only if upgrading from the gosmee era; the release is no longer in the helmfile) |
 
 ## Commands
 Full command table lives in the Setup section; offline validation: `helm template <rel> ./charts/<name>` and `helm lint` via the alpine/helm container (see workspace root AGENTS.md).
@@ -25,34 +26,35 @@ Full command table lives in the Setup section; offline validation: `helm templat
 | File | Notes |
 |------|-------|
 | `kustomizations/upstream/pipelines-as-code-0.50.0.yaml` | upstream release manifest (refresh via documented curl in README) |
-| `kustomizations/pipelines-as-code/patches/configmaps.yaml` | controller URL (`pipelines-as-code.192.168.1.200.sslip.io`) + dashboard URL + **PaC settings**: `auto-configure-new-github-repo: "false"`, auto-configure templates deleted (`null`), `require-ok-to-test-sha` |
-| `charts/pipelines-as-code-repositories/` | **deleted** (ticket #8) — Repository CRs come only from `tenant-platform`; the old in-cluster release was uninstalled. Do not recreate this chart. |
-| `charts/expose-pipelines-as-code/` | HTTPRoute `pipelines-as-code` -> `pipelines-as-code-controller:8080`, attached by `sectionName: https-pac` to the internal Istio gateway; TLS terminates at the Gateway |
-| `charts/gosmee-client/` | webhook relay client (ghcr.io/chmouel/gosmee:v0.32.0, pinned); forwards `hook.pipelinesascode.com` → PaC controller; reads `smee` from the secret |
-| `secrets/pipelines-as-code-github-secrets.example.yaml` | GitHub App id/key/webhook + `smee` relay URL placeholders |
+| `kustomizations/pipelines-as-code/patches/configmaps.yaml` | controller URL (`pipelines-as-code.settleman.uk`) + dashboard URL + **PaC settings**: `auto-configure-new-github-repo: "false"`, auto-configure templates deleted (`null`), `require-ok-to-test-sha` |
+| `charts/expose-pipelines-as-code/` | HTTPRoute `pipelines-as-code` -> `pipelines-as-code-controller:8080`, attached by `sectionName: https-pac` to the Istio gateway; TLS terminates at the Gateway |
+| `secrets/pipelines-as-code-github-secrets.example.yaml` | GitHub App id/key/webhook placeholders; the webhook URL is configured in GitHub, not in the Secret |
 
 ## Conventions & rules
 
-- Edge cutover (ticket #12): PaC is served by the Istio Gateway `istio-internal` (`https-pac` listener) through `charts/expose-pipelines-as-code` (HTTPRoute, no Ingress/Certificate). Hostname and controller URL must stay `pipelines-as-code.192.168.1.200.sslip.io`; TLS is terminated at the Gateway.
+- Public edge: PaC is served by the Istio Gateway `istio-internal` (`https-pac` listener) through `charts/expose-pipelines-as-code` (HTTPRoute, no Ingress/Certificate). Cloudflare terminates public TLS at `https://pipelines-as-code.settleman.uk`; the tunnel (`home-cloudflare-tunnel`) forwards to the Gateway. Keep the hostname and `controller-url` identical — the GitHub App webhook depends on them.
+- The gosmee relay is retired. Do not re-add `charts/gosmee-client` or the `stage=gosmee` release; the GitHub App webhook points directly at the public hostname. Uninstall any old release with `helm uninstall gosmee-client -n default` (the release is no longer in the helmfile).
 - Repository CRs are owned by the `tenant-platform` registry (`../tenant-platform/values/tenants.yaml`), not by this component. Never add a Repository template here; the old `pipelines-as-code-repositories` chart and release were deleted in ticket #8.
 - Auto-configure is disabled (`auto-configure-new-github-repo: "false"`). An unregistered owner that installs the App creates no namespace, Repository CR or PipelineRun. Do not re-enable it to onboard a repository — add a registry entry instead.
 - The tenant-platform `ValidatingAdmissionPolicy` rejects a Repository whose `spec.url` owner does not match the namespace `home.cluster/tenant` label. Test changes with `../tenant-platform/tests/admission-checks.sh`.
 - No `settings.policy` anywhere: PaC GitHub policies are TEAM slugs (org-only; on a personal account the team lookup 404s) and a set policy short-circuits the built-in ACL. Single-user repos rely on the built-in ACL (repo owner/collaborator/org member/push permissions); external whitelists go in a root `OWNERS` file (PaC reads `OWNERS` from the default branch, NOT `.tekton/OWNERS`).
 - Per-run namespace override: `pipelinesascode.tekton.dev/target-namespace: "<ns>"` on the PipelineRun + a Repository CR for the repo in `<ns>` (add `<ns>` to the TektonConfig cluster-resolver allow-list too). In the tenancy model the run namespace is already the tenant namespace, so this is an exception path.
 - Upstream manifest must be re-downloaded on bump, never edited in place.
-- gosmee is the no-domain webhook path; when a domain + Cloudflare Tunnel exist, remove the `gosmee` release and point the GitHub App webhook at the domain instead.
+- The webhook endpoint is public: PaC's HMAC validation of the webhook secret is the authentication boundary. If Cloudflare bot protection challenges GitHub deliveries, add a WAF skip rule for this hostname (runbook: `developer/docs/operations/cloudflare-domain-cutover.md`).
 - The GitHub App `repository` event is now optional: it only matters for auto-configure, which is off. Keep `push`, `pull_request`, `check_run`, `check_suite`, `commit_comment` and `issue_comment`.
 - Cross-repo rules: workspace root `AGENTS.md`.
 
 ## Security
 - No real secrets, keys, or kubeconfigs may be committed; `*.example.yaml` + `.gitignore` are the only allowed pattern.
 - `<ingress-ip>`, `<your-github-org>`, `<region>`, `<user-pool-id>` are TODOs, not values to invent.
+- Do not put Cloudflare Access in front of this hostname: GitHub webhooks cannot present an Access session. The webhook secret is the gate.
 
 ## Checklist
 - [ ] helmfile chart paths / terragrunt sources resolve (no dangling `./charts/...`)
 - [ ] YAML parses (`helm template` or a yaml lint)
 - [ ] no Repository CR is rendered by this component (the registry owns them)
 - [ ] auto-configure stays off and the template keys stay deleted
+- [ ] no gosmee release or chart is reintroduced; the GitHub App webhook points at `https://pipelines-as-code.settleman.uk`
 - [ ] No real secrets added (only `*.example.yaml`)
 - [ ] No placeholder replaced with a fabricated value
 
@@ -61,3 +63,4 @@ Full command table lives in the Setup section; offline validation: `helm templat
 
 ## When stuck
 - For pipeline/auth issues: `developer/docs/cicd/pipelines/troubleshoot/` and the restricted wiki runbooks.
+- Public edge: `kubectl -n cloudflared logs deploy/cloudflared`; `kubectl -n pipelines-as-code get httproute pipelines-as-code -o yaml`.

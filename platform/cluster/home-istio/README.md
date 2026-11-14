@@ -108,8 +108,9 @@ objects in the owning namespaces replaced every Ingress:
 
 Details:
 
-- One explicit multi-SAN `Certificate` `internal-tls` (`home-issuer`) serves all
-  three terminated listeners. The cert-manager Gateway shim is **not** used.
+- One explicit multi-SAN `Certificate` `edge-tls` (`cloudflare-issuer`, public
+  Let's Encrypt via Cloudflare DNS-01) serves all three terminated listeners.
+  The cert-manager Gateway shim is **not** used.
 - Pinniped keeps serving its own certificates through TLS passthrough, exactly
   like the old `ssl-passthrough` Ingress.
 - `spec.infrastructure.labels: istio.io/dataplane-mode: ambient` enrols the
@@ -120,25 +121,30 @@ Details:
   helmfile presync hook (`kustomizations/edge-route-namespaces/`). Never label
   tenant namespaces.
 
-The address and host suffix are environment values; the chart defaults are
-TEST-NET-1 documentation values:
+The address is an environment value; the committed default is a TEST-NET-1
+documentation address. The public DNS suffix defaults to `settleman.uk`:
 
 | Variable | Meaning |
 |---|---|
 | `EDGE_LB_IP` | MetalLB address for the Gateway (the address ingress-nginx used) |
-| `EDGE_HOST_SUFFIX` | `sslip.io` suffix, i.e. `<lb-ip>.sslip.io` |
+| `EDGE_HOST_SUFFIX` | public DNS suffix; defaults to `settleman.uk` |
 
 ```sh
-EDGE_LB_IP=<lb-ip> \
-EDGE_HOST_SUFFIX=<lb-ip>.sslip.io \
-helmfile -f helmfile-edge.yaml.gotmpl apply
+EDGE_LB_IP=<lb-ip> helmfile -f helmfile-edge.yaml.gotmpl apply
 ```
+
+The public hostnames are `argocd.settleman.uk`, `tekton.settleman.uk`,
+`pipelines-as-code.settleman.uk`, `login.settleman.uk` and
+`kubectl.settleman.uk`. Cloudflare terminates public TLS and forwards them
+through `home-cloudflare-tunnel`; the Gateway still routes by SNI/Host and
+enforces the `istio.io/edge-route` namespace allow-list. See
+[Public access](#public-access-cloudflare-tunnel) below.
 
 On a first install, wait for the address, the certificate and every route:
 
 ```sh
 kubectl wait --for=condition=Programmed gtw/istio-internal -n istio-ingress
-kubectl wait --for=condition=Ready certificate/internal-tls -n istio-ingress
+kubectl wait --for=condition=Ready certificate/edge-tls -n istio-ingress
 kubectl get httproute,tlsroute -A
 ```
 
@@ -150,17 +156,24 @@ Info-level false positives.
 Verify the hosts (use `--noproxy '*'` when an HTTP proxy is configured, or the
 proxy ignores `--resolve`):
 
-```sh
-kubectl -n cert-manager get secret home-root-ca \
-  -o jsonpath='{.data.tls\.crt}' | base64 -d > home-ca.crt
+The edge certificates are public (Let's Encrypt), so no `--cacert` is needed
+on the LAN path. Use `--resolve` to bypass public DNS when testing the
+Gateway directly:
 
-curl --noproxy '*' -sS --cacert home-ca.crt -o /dev/null -w '%{http_code}\n' \
-  --resolve argocd.<lb-ip>.sslip.io:443:<lb-ip> https://argocd.<lb-ip>.sslip.io/
+```sh
+curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' \
+  --resolve argocd.settleman.uk:443:<lb-ip> https://argocd.settleman.uk/
 # 200; /auth/login returns 303 to the Cognito hosted UI
-curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' --cacert home-ca.crt \
-  --resolve pipelines-as-code.<lb-ip>.sslip.io:443:<lb-ip> \
-  https://pipelines-as-code.<lb-ip>.sslip.io/
+curl --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' \
+  --resolve pipelines-as-code.settleman.uk:443:<lb-ip> \
+  https://pipelines-as-code.settleman.uk/
 # login discovery 200, kubectl /version 401 (impersonation proxy; use -k)
+```
+
+The public path (no `--resolve`, through Cloudflare) is the same URL:
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' https://argocd.settleman.uk/
 ```
 
 ### Scheduling risk (accepted)
@@ -189,6 +202,31 @@ change in the service-networking ADR first.
 The ticket #11 temporary gateway (`istio-temp`, `charts/edge-temp-gateway`)
 was retired after this gateway was verified. Its proof remains in git history;
 do not reintroduce a second gateway on the production address.
+
+## Public access (Cloudflare Tunnel)
+
+`home-cloudflare-tunnel` runs two `cloudflared` replicas in the `cloudflared`
+namespace. They open outbound-only connections to Cloudflare; there is no
+router port-forward and no inbound firewall rule. Cloudflare terminates TLS
+for `*.settleman.uk` and forwards each hostname through the tunnel to this
+Gateway Service (`istio-internal-istio.istio-ingress:443`).
+
+| Public host | Gateway listener | Backend |
+|---|---|---|
+| `argocd.settleman.uk` | `https-argocd` (terminate) | `argocd-server:80` |
+| `tekton.settleman.uk` | `https-tekton` (terminate) | `tekton-oauth2-proxy:80` |
+| `pipelines-as-code.settleman.uk` | `https-pac` (terminate) | `pipelines-as-code-controller:8080` |
+| `login.settleman.uk` | `tls-login` (passthrough) | `pinniped-supervisor:443` |
+| `kubectl.settleman.uk` | `tls-kubectl` (passthrough) | impersonation proxy |
+
+The origin certificates are issued by `cloudflare-issuer` (Let's Encrypt
+DNS-01), so cloudflared validates them against its system trust store. LAN
+clients with split-horizon DNS (`*.settleman.uk` -> the MetalLB address) hit
+the same listeners directly and also get publicly trusted certificates.
+
+The full Cloudflare + cluster cutover sequence, including the API token,
+tunnel creation, DNS records and verification, is in
+`developer/docs/operations/cloudflare-domain-cutover.md`.
 
 ## Sandbox
 
@@ -226,10 +264,13 @@ recreate all gateway objects afterwards.
 `home-ingress-nginx` no longer exists in this repo; rollback reinstalls it from
 the pre-cutover commit (see `developer/docs/operations/istio-ambient-cutover.md`).
 
-The edge Gateway is removed separately (and releases the address):
+The edge Gateway is removed separately (and releases the address). Destroy
+the Cloudflare Tunnel **first** so public traffic stops before the origin
+disappears:
 
 ```sh
-helmfile -f helmfile-edge.yaml.gotmpl destroy
+cd ../home-cloudflare-tunnel && helmfile -f helmfile.yaml.gotmpl destroy
+cd ../home-istio && helmfile -f helmfile-edge.yaml.gotmpl destroy
 ```
 
 Destroy the edge **before** `home-istio` itself: the generated gateway

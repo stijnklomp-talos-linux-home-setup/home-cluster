@@ -2,6 +2,24 @@
 
 Open work for the cluster and this repo. Newest section first.
 
+## Cloudflare domain cutover (2026-11-14) — code done, manual steps pending
+
+The public edge moved from `*.sslip.io` to `*.settleman.uk` behind an
+outbound-only Cloudflare Tunnel. Code changes are in this repo; the
+operational steps (Cloudflare API token, tunnel creation, DNS, Cognito/IIC,
+GitHub App webhook, kubeconfig regeneration) are in
+[`developer/docs/operations/cloudflare-domain-cutover.md`](developer/docs/operations/cloudflare-domain-cutover.md).
+
+Still to do after the cutover:
+
+- [ ] Remove the old `*.sslip.io` bookmarks/scripts and the stale
+      `kubeconfig-pinniped-*` file.
+- [ ] Delete the old gosmee relay channel at `hook.pipelinesascode.com`.
+- [ ] Decide whether to add optional Cloudflare Access in front of ArgoCD and
+      Tekton (with the API/OIDC bypasses in the runbook).
+- [ ] Consider a second tunnel connector on a different node/site if the
+      Cloudflare dashboard ever reports a single unhealthy replica.
+
 ## Monorepo restructure (2026-11-03) — local work done
 
 The 14 repos were consolidated into this repo plus the private

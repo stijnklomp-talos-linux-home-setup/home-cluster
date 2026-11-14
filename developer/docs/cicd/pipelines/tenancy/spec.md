@@ -86,7 +86,7 @@ Validation rules:
 - One **public** GitHub App, because a private App can only be installed on its owner account.
 - One PaC controller and one App private key, stored only in the `pipelines-as-code` namespace.
 - Each installation is one tenant's authorization grant. PaC derives an installation token from the `installation.id` in the webhook; installation tokens are scoped per owner and rate-limited per installation.
-- The App's webhook endpoint is the gosmee relay until a domain and Cloudflare Tunnel exist; the switch is an App setting, not a design change.
+- The App's webhook endpoint is `https://pipelines-as-code.settleman.uk` through the Cloudflare Tunnel; the endpoint is an App setting, not a design change.
 - The App subscribes to `check_run`, `check_suite`, `commit_comment`, `issue_comment`, `pull_request` and `push`. The `repository` event is optional because auto-configure is off.
 - No personal access token. A fine-grained PAT cannot create check runs, and PAT mode requires per-repository webhooks; it is not an alternative.
 - Unknown installations are inert: no Repository CR is created, so no run starts.

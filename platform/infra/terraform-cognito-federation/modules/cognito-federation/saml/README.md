@@ -13,7 +13,7 @@ For each new app:
 
 1. IIC console → Applications → **Add application** → *IAM Identity Center SAML 2.0 application* (custom SAML 2.0)
 2. Set **Application name** + **Application start URL** = the app's host
-   (e.g. `https://argocd.192.168.1.200.sslip.io`) — the portal redirects the
+   (e.g. `https://argocd.settleman.uk`) — the portal redirects the
    browser there and SP-initiated SSO completes (IdP-initiated assertions are
    rejected by Cognito: `Invalid samlResponse or relayState`).
 3. Set **Application ACS URL** = `https://home-stijnklomp.auth.eu-west-1.amazoncognito.com/saml2/idpresponse`

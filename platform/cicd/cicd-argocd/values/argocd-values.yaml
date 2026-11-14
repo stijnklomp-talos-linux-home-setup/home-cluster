@@ -13,12 +13,12 @@ global:
 # --- SSO (native OIDC -> Cognito) + RBAC + declarative repos --------------
 configs:
   cm:
-    url: https://argocd.192.168.1.200.sslip.io
+    url: https://argocd.settleman.uk
 
     # Native OIDC: ArgoCD talks to Cognito directly (no oauth2-proxy in front —
     # ArgoCD v3 has no header auth). The 'argocd' Cognito client is AWSSSO-only,
     # so the hosted UI shows only "Continue with AWS SSO". Callback is
-    # https://argocd.192.168.1.200.sslip.io/auth/callback (registered in the client).
+    # https://argocd.settleman.uk/auth/callback (registered in the client).
     # oidc.config (issuer/clientID/clientSecret) lives in
     # secrets/argocd-secrets.yaml — see the example there.
 
@@ -60,7 +60,7 @@ configs:
 
   params:
     # Serve plain HTTP behind the internal Istio gateway: TLS terminates in
-    # the Gateway listener (home-issuer certificate `internal-tls`), so
+    # the Gateway listener (public `cloudflare-issuer` certificate `edge-tls`), so
     # ArgoCD must not run its own TLS or Ingress (ticket #12 edge cutover).
     server.insecure: "true"
 

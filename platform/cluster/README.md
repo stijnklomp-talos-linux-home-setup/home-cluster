@@ -8,9 +8,10 @@ Day-0 components of the home cluster, deployed with helmfile before ArgoCD takes
 |-----------|--------------|
 | `home-cilium` | Cluster CNI (Cilium) — policy-capable replacement for Flannel; required before MetalLB and for tenant `CiliumNetworkPolicy` enforcement |
 | `home-metallb` | Bare-metal LoadBalancer (L2) — gives services IPs from a LAN address pool (`<lb-ip-range>`, set in `home-metallb/kustomizations/metallb-config/ipaddresspool.yaml`) |
-| `home-cert-manager` | TLS certs; internal CA `home-issuer` for all LAN hosts, Cloudflare DNS-01 reserved for later |
+| `home-cert-manager` | TLS certs; internal CA `home-issuer` for internal hosts + public Let's Encrypt `cloudflare-issuer` for `*.settleman.uk` |
 | `home-longhorn` | Distributed storage, default StorageClass `longhorn` (Tekton workspaces, plans PVC, stateful services) |
 | `home-istio` | Istio 1.31.3 control plane + ambient mTLS (no sidecars), Gateway API CRDs, the production edge `Gateway` `istio-internal`, and the ambient sandbox proof |
+| `home-cloudflare-tunnel` | Outbound-only Cloudflare Tunnel connector; the public edge for `*.settleman.uk` (no port-forward, no inbound firewall rule) |
 
 `ingress-nginx` was removed in the ticket #12 cutover (`home-ingress-nginx`
 deleted from this repo). The Istio edge serves ArgoCD, Tekton Dashboard, PaC
@@ -33,28 +34,41 @@ cd home-longhorn && helmfile apply
 cd home-istio && helmfile apply   # first run on a fresh cluster: --skip-diff-on-install
 ```
 
-The edge Gateway is a separate step because its address and host suffix are
-environment values that must not be committed:
+The edge Gateway is a separate step because its MetalLB address is an
+environment value that must not be committed:
 
 ```sh
 cd home-istio
-EDGE_LB_IP=<lb-ip> EDGE_HOST_SUFFIX=<lb-ip>.sslip.io \
-  helmfile -f helmfile-edge.yaml.gotmpl apply
+EDGE_LB_IP=<lb-ip> helmfile -f helmfile-edge.yaml.gotmpl apply
+
+cd ../home-cloudflare-tunnel
+CLOUDFLARE_TUNNEL_ID=<uuid> helmfile -f helmfile.yaml.gotmpl apply
 ```
 
-Services are reachable at `https://<svc>.<lb-ip>.sslip.io` once the Gateway
-has its MetalLB address. The `HTTPRoute`/`TLSRoute` objects are owned by the
-components that own their namespaces (`home-cluster-kubernetes-cicd`,
-`home-sso-auth-rbac`), not by this repo.
+The public hostnames are `argocd.settleman.uk`, `tekton.settleman.uk`,
+`pipelines-as-code.settleman.uk`, `login.settleman.uk` and
+`kubectl.settleman.uk`. Cloudflare terminates public TLS and forwards them
+through the tunnel to the Gateway. LAN clients with split-horizon DNS
+(`*.settleman.uk` -> the MetalLB address) hit the same Gateway directly and
+also get publicly trusted certificates. The `HTTPRoute`/`TLSRoute` objects
+are owned by the components that own their namespaces
+(`home-cluster-kubernetes-cicd`, `home-sso-auth-rbac`), not by this repo.
+
+The full Cloudflare + cluster cutover sequence is in
+`developer/docs/operations/cloudflare-domain-cutover.md`.
 
 ## Cleanup
 
-Per directory, in reverse order. The edge Gateway is destroyed first so it
-releases the address, while the Gateway API CRDs still exist:
+Per directory, in reverse order. The Cloudflare Tunnel is destroyed first so
+public traffic stops, then the edge Gateway so it releases the address while
+the Gateway API CRDs still exist:
 
 ```sh
-cd home-istio
-helmfile -f helmfile-edge.yaml.gotmpl destroy   # edge first: releases <lb-ip>
+cd home-cloudflare-tunnel
+helmfile -f helmfile.yaml.gotmpl destroy         # stop public traffic first
+
+cd ../home-istio
+helmfile -f helmfile-edge.yaml.gotmpl destroy   # releases <lb-ip>
 ```
 
 Routine teardown of the Istio component keeps the Gateway API CRDs, because

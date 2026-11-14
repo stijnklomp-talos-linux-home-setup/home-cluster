@@ -16,6 +16,7 @@ no code. If you are looking for *how to deploy an app*, start at
 - [PaC tenancy runbook](cicd/pipelines/tenancy/runbook.md) — add/remove a tenant, secrets, developer visibility, network policy, rollback
 - [PaC tenancy spec](cicd/pipelines/tenancy/spec.md) — the multi-tenant contract
 - [Istio edge + ambient cutover](operations/istio-ambient-cutover.md) — replacement for the retired ingress-nginx, with rollback
+- [Cloudflare domain cutover](operations/cloudflare-domain-cutover.md) — `*.settleman.uk` via Cloudflare Tunnel: Cloudflare setup, apply order, verification, rollback
 - [GraphQL JWT auth](operations/graphql-auth.md) — Cognito token flow, `@requiresScopes`, owner rules, direct subgraph access
 - [Pipeline retention](cicd/pipelines/retention/README.md) — how long runs, logs and PVCs stick around
 - [Tools](tools/jwt/README.md) — local JWT inspector via Docker

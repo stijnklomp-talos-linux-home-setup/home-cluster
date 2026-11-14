@@ -15,14 +15,14 @@ helmfile -l stage=argocd apply
 
 Prerequisites:
 
-- Cluster up with the Istio edge (`home-istio` Gateway `istio-internal`) and `home-issuer`.
+- Cluster up with the Istio edge (`home-istio` Gateway `istio-internal`), the public `cloudflare-issuer`, and the Cloudflare Tunnel (`home-cloudflare-tunnel`).
 - Terraform applied (`argocd` Cognito client exists — output `argocd_client_id`/`argocd_client_secret`)
 - `secrets/argocd-secrets.yaml` (copy of the example, filled)
 - `kubectl apply -f secrets/argocd-github-creds.yaml` (GitHub PAT, contents:read on the org repos)
 
 ## First login
 
-- Browser: `https://argocd.192.168.1.200.sslip.io` → "Login via Cognito" → "Continue with AWS SSO"
+- Browser: `https://argocd.settleman.uk` → "Login via Cognito" → "Continue with AWS SSO"
 - Break-glass local admin: password in `argocd-initial-admin-secret` (namespace `argo`)
 
 ## Layout

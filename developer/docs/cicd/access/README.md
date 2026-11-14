@@ -1,43 +1,87 @@
 # Access
 
-Everything is authenticated through AWS Cognito (OIDC) with a new app client for this cluster.
+Everything is authenticated through AWS Cognito (OIDC) with a dedicated app
+client per entry point. The public edge is `*.settleman.uk`, served through a
+Cloudflare Tunnel; the same hostnames work on the LAN with split-horizon DNS.
 
 ## Web UIs
 
-| Service | URL (LAN) | Notes |
+| Service | URL | Notes |
 |---|---|---|
-| ArgoCD | `https://argocd.<lb-ip>.sslip.io` | native OIDC → Cognito (AWS SSO only); per-user RBAC (`rbac.csv`); **Login via Cognito → Continue with AWS SSO** |
-| Tekton Dashboard | `https://tekton.<lb-ip>.sslip.io` | via oauth2-proxy + Cognito; per-user RBAC (impersonation), write-mode; sign in with **Continue with AWS SSO** (IIC SAML) |
+| ArgoCD | `https://argocd.settleman.uk` | native OIDC → Cognito (AWS SSO only); per-user RBAC (`rbac.csv`); **Login via Cognito → Continue with AWS SSO** |
+| Tekton Dashboard | `https://tekton.settleman.uk` | via oauth2-proxy + Cognito; per-user RBAC (impersonation), write-mode; sign in with **Continue with AWS SSO** (IIC SAML) |
+| Pipelines-as-Code | `https://pipelines-as-code.settleman.uk` | GitHub webhook endpoint + controller API; HMAC-validated, no browser login |
+| Pinniped Supervisor | `https://login.settleman.uk` | OIDC issuer for `kubectl`; used by the Pinniped CLI and the Concierge JWKS fetch |
+| Pinniped Concierge | `https://kubectl.settleman.uk` | impersonation proxy; requires a Pinniped ID token |
 
-Replace `<lb-ip>` with the MetalLB address of the internal Istio edge Gateway
-(`Gateway` `istio-internal` in namespace `istio-ingress`). The hostnames did
-**not** change in the ingress-nginx → Istio cutover (ticket #12), so existing
-bookmarks and Cognito callbacks keep working. TLS for the three HTTP UIs
-terminates at the gateway with the multi-SAN `internal-tls` certificate;
-Pinniped is TLS passthrough and serves its own certificates.
+Cloudflare terminates public TLS at its edge with a publicly trusted
+certificate. The origin certificates (Gateway `edge-tls`, Pinniped
+`supervisor-public-tls`, `impersonation-proxy-tls-serving-cert`) come from
+the Let's Encrypt `cloudflare-issuer`; cloudflared verifies them on the
+cluster-to-origin hop. LAN clients that resolve `*.settleman.uk` to the
+MetalLB address hit the same Gateway directly and also see public
+certificates, so the home CA is not needed for these hosts.
 
-When a domain + Cloudflare Tunnel exist, a `https://<svc>.<domain>` list will
-replace this table. Public exposure is deferred; the public route/gateway work
-is tracked in the [cutover runbook](../../operations/istio-ambient-cutover.md).
-
-First time here (or after a CA rotation)? See [Trusting the cluster certificate](ca-trust.md) so your device stops showing "untrusted" warnings.
+`login` and `kubectl` deliberately have **no Cloudflare Access** in front:
+Access would break the Pinniped CLI's back-channel token exchange and the
+Concierge's JWKS fetch. Both still require Cognito/Pinniped authentication.
+Optional Access hardening for the web UIs is described in
+[the domain-cutover runbook](../../operations/cloudflare-domain-cutover.md).
 
 ## kubectl (Pinniped)
 
 The Pinniped-flavored kubeconfig lives in `home-cluster-internal/kubernetes/sso-auth-rbac/kubeconfigs/` (restricted repo).
 
-The supervisor (`login.<lb-ip>.sslip.io`) and the concierge impersonation
-proxy (`kubectl.<lb-ip>.sslip.io`) are published through Gateway API
-`TLSRoute` objects on the same gateway, with TLS **passthrough**. The
-hostnames are unchanged from the ingress-nginx era.
+The supervisor (`login.settleman.uk`) and the concierge impersonation proxy
+(`kubectl.settleman.uk`) are published through Gateway API `TLSRoute` objects
+on the same gateway, with TLS **passthrough**. Cloudflare terminates the
+public TLS in front of them; the Gateway only matches SNI and relays the
+session.
 
-Use the `pinniped` CLI (v0.47.0+) for initial login:
+Generate a kubeconfig with the Pinniped CLI (v0.47.0+). Because Cloudflare's
+edge certificate is not the same certificate the impersonation proxy serves,
+pass a CA bundle that covers public roots (the system bundle). It also works
+on the LAN split-horizon path:
+
+```sh
+pinniped get kubeconfig \
+  --oidc-issuer https://login.settleman.uk \
+  --oidc-request-audience kubectl.settleman.uk \
+  --concierge-endpoint https://kubectl.settleman.uk \
+  --concierge-authenticator-type jwt \
+  --concierge-authenticator-name cognito \
+  --concierge-mode ImpersonationProxy \
+  --concierge-ca-bundle /etc/ssl/certs/ca-certificates.crt \
+  > kubeconfig-pinniped-$(date +%Y-%m-%d).yaml
+```
+
+On macOS use `/etc/ssl/cert.pem` (or export the system roots); on Windows use
+the exported root store PEM. The `--concierge-ca-bundle` override is
+intentional: the CLI would otherwise embed the impersonation proxy's origin
+CA, which does not match Cloudflare's edge certificate.
+
+For a direct CLI login:
 
 ```sh
 pinniped login oidc \
   --upstream-identity-provider-name=cognito \
-  --request-audience=kubectl.<login-host> \
+  --request-audience=kubectl.settleman.uk \
   --scopes=offline_access,openid,pinniped:request-audience,username,groups
 ```
 
 Your RBAC is derived from your Cognito email (see `home-sso-auth-rbac/charts/cluster-rbac/values.yaml`).
+
+## LAN access (optional split-horizon)
+
+Point `*.settleman.uk` at the MetalLB address in your local resolver (router,
+Pi-hole, AdGuard Home, etc.). The Gateway serves the same hostnames with the
+public ACME certificates, so browsers and the Pinniped CLI work without
+internet access. The cluster nodes can use either path: both the public edge
+certificate and the origin certificate chain to public roots, so the
+Concierge's JWKS fetch validates in both cases.
+
+The old `*.sslip.io` hostnames are retired. Update bookmarks, ArgoCD CLI
+contexts and the Pinniped kubeconfig.
+
+First time here (or after an internal CA rotation)? See
+[Trusting the cluster certificate](ca-trust.md).

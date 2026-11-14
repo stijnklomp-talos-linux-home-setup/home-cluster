@@ -5,6 +5,11 @@
 # The cert-manager Gateway shim (`config.gatewayAPI.enabled`) is deliberately
 # off; this explicit Certificate is the source of truth. Pinniped hosts are
 # absent on purpose: their TLS is passthrough and they serve their own certs.
+#
+# The issuer is the public Cloudflare DNS-01 issuer: Cloudflare terminates
+# the public TLS at its edge, and cloudflared verifies this certificate on
+# the cluster-to-origin hop. LAN clients with split-horizon DNS also see it,
+# so it chains to a public root.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

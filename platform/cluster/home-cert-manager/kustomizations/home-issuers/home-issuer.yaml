@@ -1,8 +1,9 @@
-# Intermediate issuer for all LAN services. Servers sign certs for
-# `*.sslip.io`-style hosts (any LAN IP works without DNS changes).
+# Intermediate issuer for internal-only services. The public *.settleman.uk
+# edge uses the ACME cloudflare-issuer instead; this CA is kept for LAN-only
+# workloads and for the home-root-ca trust path.
 #
 # The root CA certificate (Secret `home-root-ca` in cert-manager ns) must be
-# trusted by devices that talk to the cluster over HTTPS.
+# trusted by devices that talk to internal-only hosts over HTTPS.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:

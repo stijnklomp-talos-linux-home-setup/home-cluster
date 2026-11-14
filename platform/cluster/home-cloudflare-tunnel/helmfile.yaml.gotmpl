@@ -1,0 +1,42 @@
+# Cloudflare Tunnel connector — the public edge for *.settleman.uk.
+#
+# Outbound-only: cloudflared opens connections to Cloudflare's edge, so no
+# router port-forward and no inbound firewall rule are required. Cloudflare
+# terminates public TLS and forwards each hostname through the tunnel to the
+# Istio edge Gateway.
+#
+# Apply after home-istio's edge Gateway (the origin) and home-cert-manager
+# (the public certificates the Gateway and Pinniped serve). The connector
+# itself has no dependencies beyond the Gateway Service and the credentials
+# Secret.
+#
+# The tunnel is locally-managed: its ingress rules are in the chart
+# (ConfigMap), and the credentials JSON comes from a Secret created out of
+# band. The real tunnel UUID is an environment value:
+#
+#   cd platform/cluster/home-cloudflare-tunnel
+#   CLOUDFLARE_TUNNEL_ID=<uuid> helmfile -f helmfile.yaml.gotmpl apply
+#
+# EDGE_HOST_SUFFIX defaults to settleman.uk; override it only for a test
+# tunnel. The committed all-zero tunnel UUID keeps `helmfile template` /
+# `helm lint` offline-safe.
+helmDefaults:
+  # Create the namespace before the release, then let the presync hook apply
+  # the restricted Pod Security labels before any pod is scheduled.
+  createNamespace: true
+  wait: true
+  timeout: 600 # 10 minutes; first image pull
+
+releases:
+  - name: cloudflared
+    namespace: cloudflared
+    chart: ./charts/cloudflared
+    values:
+      - tunnelID: {{ env "CLOUDFLARE_TUNNEL_ID" | default "00000000-0000-0000-0000-000000000000" | quote }}
+        domain: {{ env "EDGE_HOST_SUFFIX" | default "settleman.uk" | quote }}
+    hooks:
+      # Create the namespace with the restricted Pod Security labels before
+      # Helm installs anything into it.
+      - events: ["presync"]
+        kubectlApply:
+          filename: manifests/namespace.yaml

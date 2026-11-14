@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-03 -->
+<!-- Managed by agent: opencode | Last updated: 2026-11-14 -->
 
 # AGENTS.md (platform/cicd)
 
@@ -15,7 +15,7 @@ Deploy in dependency order, `helmfile apply` inside each component dir:
 | Task | Command |
 |------|---------|
 | Tekton operator | `cd cicd-tekton-operator && helmfile -l stage=operator apply` then `helmfile -l stage=config apply` (must be first — PaC needs Tekton Pipelines) |
-| Pipelines-as-Code | `cd cicd-tekton-pipelines-as-code && helmfile -l stage=expose-operator apply` → `gosmee` (GitHub App secret first: `kubectl apply -f secrets/pipelines-as-code-github-secrets.yaml`); Repository CRs come from `tenant-platform` |
+| Pipelines-as-Code | `cd cicd-tekton-pipelines-as-code && helmfile -l stage=expose-operator apply` (GitHub App secret first: `kubectl apply -f secrets/pipelines-as-code-github-secrets.yaml`; webhook URL `https://pipelines-as-code.settleman.uk`); Repository CRs come from `tenant-platform` |
 | Verdaccio | `cd cicd-verdaccio && helmfile apply` |
 | Tenant platform | `cd tenant-platform && helmfile -l stage=tenancy apply` (needs Cilium CRDs + Tekton operator; registry = `values/tenants.yaml`) |
 | ArgoCD | `cd cicd-argocd && helmfile -l stage=argocd apply` (needs `secrets/argocd-secrets.yaml` + `secrets/argocd-github-creds.yaml` first — see example) |
@@ -29,7 +29,7 @@ Full command table lives in the Setup section; offline validation: `helm templat
 | Path | Notes |
 |------|-------|
 | `cicd-tekton-operator/` | Tekton Operator 0.81.1 + TektonConfig + standalone write-mode dashboard (per-user impersonation) |
-| `cicd-tekton-pipelines-as-code/` | PaC v0.50.0 + GitHub App + gosmee webhook relay (no domain needed); auto-configure off |
+| `cicd-tekton-pipelines-as-code/` | PaC v0.50.0 + GitHub App; public webhook via `pipelines-as-code.settleman.uk` (Cloudflare Tunnel); auto-configure off |
 | `tenant-platform/values/tenants.yaml` | **THE REGISTRY** — the only list of tenants, namespaces and Repository CRs (no separate namespace list or sync) |
 | `cicd-verdaccio/` | cache-only NPM registry (ClusterIP, no auth, Longhorn PVC) |
 | `tenant-platform/` | PaC tenancy registry + chart: tenant namespaces, quotas, Cilium policy, Repository CRs, admission gate, prune hook; offline checks in `tests/render-checks.sh`, live gate checks in `tests/admission-checks.sh` |

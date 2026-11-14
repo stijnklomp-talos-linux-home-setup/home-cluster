@@ -20,14 +20,13 @@ releases:
     needs:
       - pipelines-as-code-operator
 
-  # Webhook relay: GitHub -> hook.pipelinesascode.com -> gosmee -> PaC controller.
-  # No domain/public IP needed. Remove when a domain + Cloudflare Tunnel exist.
-  - name: gosmee-client
-    chart: ./charts/gosmee-client
-    labels:
-      stage: "gosmee"
-    needs:
-      - pipelines-as-code-operator
+  # The gosmee webhook relay is retired: the public edge
+  # (home-cloudflare-tunnel) serves pipelines-as-code.settleman.uk directly.
+  # Point the GitHub App webhook at that hostname. The old `gosmee-client`
+  # release must be uninstalled with
+  # `helm uninstall gosmee-client -n default` before applying this
+  # file (the release is no longer in this helmfile, so `helmfile destroy -l`
+  # cannot find it).
 
   # Repository CRs are owned by tenant-platform (the registry renders one per
   # repos[] entry in the tenant namespace). The old

@@ -3,6 +3,11 @@
 # set deliberately mirrors the ticket #11 rehearsal (mixed HTTPS + TLS on one
 # :443 port); that combination is verified on Istio 1.31.3.
 #
+# Public traffic arrives through the Cloudflare Tunnel connector
+# (platform/cluster/home-cloudflare-tunnel): Cloudflare terminates the public
+# TLS, and cloudflared connects to this Service by HTTPS/SNI. LAN clients with
+# split-horizon DNS hit the same listeners directly.
+#
 # Six listeners, five distinct hostnames: the HTTP :80 listener has no
 # hostname, and the five :443 listeners each own one. Gateway API listener
 # distinctness is (port, protocol, hostname), and `tls` is not part of it.

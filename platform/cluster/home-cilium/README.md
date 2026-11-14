@@ -204,7 +204,7 @@ LAN, link-local metadata and the peer namespace, ending in
 | `longhorn-system` | manager, instance-manager, UI | volume I/O pauses while engines restart — do not run during backups, rebuilds or active CI |
 | `argocd` | server, repo-server, controller, redis, applicationset | UI and auto-sync pause, then resume; apps stay as they are |
 | `tekton-operator`, `tekton-pipelines` | operator, controller, webhook, dashboard | running PipelineRuns/TaskRuns fail; start only when CI is idle |
-| `pipelines-as-code` | controller and gosmee relay | webhook deliveries retry; no new runs during the restart |
+| `pipelines-as-code` | controller (public webhook via Cloudflare Tunnel) | webhook deliveries retry; no new runs during the restart |
 | `verdaccio` | verdaccio | npm cache unavailable briefly; builds that need packages fail |
 | app namespaces | every application pod | brief per-app outage; ArgoCD recreates what it manages |
 

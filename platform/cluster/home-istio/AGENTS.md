@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-01 | Last verified: 2026-11-01 -->
+<!-- Managed by agent: opencode | Last updated: 2026-11-14 | Last verified: 2026-11-14 -->
 
 # AGENTS.md (home-istio)
 
@@ -15,8 +15,9 @@ Overview of this component — see `README.md` for prose.
 | Prerequisite | Cilium with `cni.exclusive: false` applied and `ds/cilium` rolled out (`../home-cilium`) |
 | Apply | `helmfile apply` (first install on a fresh cluster: `helmfile apply --skip-diff-on-install`, see README) |
 | Verify | `./verify-ambient.sh` (asserts mTLS success + plaintext denial) |
-| Edge Gateway | `EDGE_LB_IP=<lb-ip> EDGE_HOST_SUFFIX=<lb-ip>.sslip.io helmfile -f helmfile-edge.yaml.gotmpl apply` (production edge; separate from `helmfile apply`) |
-| Edge cleanup | `helmfile -f helmfile-edge.yaml.gotmpl destroy` (releases the MetalLB address); do this **before** `home-istio` itself |
+| Edge Gateway | `EDGE_LB_IP=<lb-ip> helmfile -f helmfile-edge.yaml.gotmpl apply` (production edge; `EDGE_HOST_SUFFIX` defaults to `settleman.uk`) |
+| Public edge | `cd ../home-cloudflare-tunnel && CLOUDFLARE_TUNNEL_ID=<uuid> helmfile -f helmfile.yaml.gotmpl apply` (after the Gateway) |
+| Edge cleanup | `cd ../home-cloudflare-tunnel && helmfile -f helmfile.yaml.gotmpl destroy` first, then `helmfile -f helmfile-edge.yaml.gotmpl destroy` (releases the MetalLB address); do this **before** `home-istio` itself |
 | Analyze | `docker run --rm -v "<workspace>/home-cluster-1-config:/cfg:ro" docker.io/istio/istioctl:1.31.3 --kubeconfig /cfg/kubeconfig analyze -A` |
 | Sandbox cleanup | `helmfile -l stage=sandbox destroy` — not permanent: the next `helmfile apply` recreates both sandbox releases |
 | Cleanup | `helmfile -l 'stage!=crds' destroy` (remove ambient namespace labels first). Plain `helmfile destroy` also uninstalls `gateway-api-crds` and deletes every Gateway/HTTPRoute/TLSRoute cluster-wide — only when abandoning Istio |
@@ -37,8 +38,8 @@ Full command table lives in the Setup section; offline validation: `helm lint ./
 | `kustomizations/ambient-probe-policy/probe-policy.yaml` | CCNP for SNAT-ed kubelet probes from `169.254.7.127/32` |
 | `kustomizations/ambient-sandbox/` | ticket #10 proof: ambient namespace with `PeerAuthentication` STRICT (PodSecurity baseline), nginx + curl |
 | `kustomizations/edge-route-namespaces/` | `istio.io/edge-route: enabled` label on the five route namespaces; applied by the edge helmfile presync hook (Helm cannot adopt namespaces owned by other components) |
-| `charts/edge-gateway/` | production edge: `Gateway` `istio-internal` (HTTPS terminate ×3 + TLS passthrough ×2 + HTTP redirect), multi-SAN `Certificate` `internal-tls`, redirect HTTPRoute |
-| `helmfile-edge.yaml.gotmpl` | separate helmfile for the edge; real address/host suffix come from `EDGE_LB_IP` / `EDGE_HOST_SUFFIX`, committed defaults are TEST-NET-1 |
+| `charts/edge-gateway/` | production edge: `Gateway` `istio-internal` (HTTPS terminate ×3 + TLS passthrough ×2 + HTTP redirect), multi-SAN `Certificate` `edge-tls` from `cloudflare-issuer`, redirect HTTPRoute |
+| `helmfile-edge.yaml.gotmpl` | separate helmfile for the edge; real address comes from `EDGE_LB_IP`, host suffix defaults to `settleman.uk`, committed address default is TEST-NET-1 |
 | `verify-ambient.sh` | acceptance test; needs docker + the workspace kubeconfig |
 
 ## Conventions & rules
@@ -49,12 +50,13 @@ Full command table lives in the Setup section; offline validation: `helm lint ./
 - Ambient enrollment is a **namespace** label (`istio.io/dataplane-mode: ambient`). Do not put Istio sidecars in ambient namespaces; do not label `kube-system`, `argo`, `tekton-pipelines` or `pinniped-system` in this ticket.
 - Do not enable Cilium L7 policy alongside Istio L7 policy (ADR); Cilium remains L3/L4.
 - `istio-system` is privileged only because ztunnel/CNI need `NET_ADMIN`/`SYS_ADMIN`; do not copy that label to application namespaces.
-- The production edge Gateway lives in its own helmfile because the address and host suffix are environment values. Never add it to `helmfile.yaml`, never commit real LAN addresses/hostnames, and never point it at an address another Service owns.
+- The production edge Gateway lives in its own helmfile because the MetalLB address is an environment value. Never add it to `helmfile.yaml`, never commit real LAN addresses, and never point it at an address another Service owns. The public DNS suffix is not secret; it defaults to `settleman.uk`.
 - Teardown is CRD-safe by default: `helmfile -l 'stage!=crds' destroy`. Plain `helmfile destroy` uninstalls `gateway-api-crds`, which deletes all Gateway API CRDs cluster-wide and cascades every Gateway/HTTPRoute/TLSRoute; use it only when abandoning Istio. Destroy the edge release first so it releases the address while the CRDs still exist.
 - The `.gotmpl` suffix matters: every command is `helmfile -f helmfile-edge.yaml.gotmpl ...`; a file named `helmfile-edge.yaml` does not exist.
 - The gateway pod has **no node affinity** (ingress-nginx used to be pinned to the workers). It can schedule on the CI node; accepted risk, documented in README. Pinning would need a `GatewayClass.spec.parametersRef` ConfigMap, which this repo does not own.
 - The sandbox releases are part of `helmfile.yaml`: `-l stage=sandbox destroy` removes them only until the next `helmfile apply`. Retire them by deleting the releases from the helmfile.
 - Routes are owned by the component that owns the namespace: `cicd-argocd` (`argo`), `cicd-tekton-pipelines-as-code` (`pipelines-as-code`), `home-sso-auth-rbac` (`home-sso-auth`, `pinniped-system`). This component owns only the Gateway, the Certificate, the redirect route and the namespace labels.
+- Public traffic arrives through `../home-cloudflare-tunnel`; cloudflared speaks HTTPS/SNI to `istio-internal-istio.istio-ingress:443`. The Gateway's `edge-tls` and Pinniped's serving certs are issued by `cloudflare-issuer` (public Let's Encrypt), so no private CA bundle is needed on the tunnel hop.
 - `allowedRoutes` is a namespace label selector (`istio.io/edge-route: enabled`). Never label tenant namespaces; tenants have no edge routes by design.
 - Pinniped is TLS **passthrough** (`tls-login`, `tls-kubectl`): the Gateway must never reference `supervisor-public-tls` or the impersonation proxy secret; those services terminate TLS themselves.
 - The ticket #11 temporary gateway was retired after the #12 cutover. Do not reintroduce `istio-temp` or a second Gateway on the production address.

@@ -41,7 +41,8 @@ cluster side is deployed; IIC tiles only link to them).
   Terraform only manages resources inside it.
 - Portal tiles are shortcuts: clicking one opens the Cognito login for that UI.
 - Callback URLs match the `home-sso-auth-rbac` hosts (`login`/`argocd`/`tekton` at
-  `192.168.1.200.sslip.io`).
+  `settleman.uk`). Cloudflare terminates public TLS; the tunnel forwards to
+  the Istio edge Gateway.
 - **Run terraform with the `home-admin` SSO role** (`sso_role_name = home-admin`
   in `~/.aws/config`): account-assignment provisioning runs under the caller
   identity and needs IAM write (`iam:GetSAMLProvider`, `iam:CreateRole`, ...).

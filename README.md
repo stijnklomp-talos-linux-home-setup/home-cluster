@@ -85,9 +85,10 @@ and [`platform/infra/terraform-home-talos/`](platform/infra/terraform-home-talos
 | Infra | Terraform: remote state, Cognito federation, Talos cluster | `platform/infra/` | — | `terragrunt` |
 | Network | Cilium (CNI, network policies) | `platform/cluster/home-cilium/` | `kube-system` | helmfile |
 | Network | MetalLB (LoadBalancer IPs) | `platform/cluster/home-metallb/` | `metallb-system` | helmfile |
-| TLS | cert-manager (`home-root-ca`) | `platform/cluster/home-cert-manager/` | `cert-manager` | helmfile |
+| TLS | cert-manager (`home-root-ca` internal + `cloudflare-issuer` public ACME) | `platform/cluster/home-cert-manager/` | `cert-manager` | helmfile |
 | Storage | Longhorn | `platform/cluster/home-longhorn/` | `longhorn-system` | helmfile |
 | Mesh + edge | Istio ambient, internal Gateway | `platform/cluster/home-istio/` | `istio-system` | helmfile (two files) |
+| Public edge | Cloudflare Tunnel connector (`*.settleman.uk`) | `platform/cluster/home-cloudflare-tunnel/` | `cloudflared` | helmfile |
 | CI | Tekton operator + Pipelines | `platform/cicd/cicd-tekton-operator/` | `tekton-operator`, `tekton-pipelines` | helmfile |
 | CI | Pipelines-as-Code | `platform/cicd/cicd-tekton-pipelines-as-code/` | `pipelines-as-code` | helmfile |
 | CI | Verdaccio npm cache | `platform/cicd/cicd-verdaccio/` | `verdaccio` | helmfile |

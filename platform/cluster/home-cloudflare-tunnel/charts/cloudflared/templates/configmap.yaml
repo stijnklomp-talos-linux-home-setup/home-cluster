@@ -1,0 +1,31 @@
+# Locally-managed tunnel ingress. The public hostnames map to the Istio
+# Gateway Service; cloudflared always speaks TLS to the origin:
+#
+#   - HTTPS-terminated listeners (argocd/tekton/pipelines-as-code): the
+#     Gateway terminates TLS and forwards HTTP to the backend.
+#   - TLS passthrough listeners (login/kubectl): the Gateway matches SNI and
+#     relays the TLS session; the Pinniped Supervisor / impersonation proxy
+#     presents its own certificate.
+#
+# All origin certificates are issued by the public cloudflare-issuer, so
+# cloudflared validates them against its system trust store. No caPool.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudflared-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    tunnel: {{ .Values.tunnelID | quote }}
+    credentials-file: /etc/cloudflared/credentials/{{ .Values.credentialsSecret.key }}
+    metrics: 0.0.0.0:{{ .Values.metrics.port }}
+    ingress:
+    {{- range .Values.httpHosts }}
+      - hostname: {{ printf "%s.%s" . $.Values.domain | quote }}
+        service: {{ printf "https://%s.%s.svc.cluster.local:%v" $.Values.gateway.service $.Values.gateway.namespace $.Values.gateway.port | quote }}
+        originRequest:
+          originServerName: {{ printf "%s.%s" . $.Values.domain | quote }}
+    {{- end }}
+      - service: http_status:404

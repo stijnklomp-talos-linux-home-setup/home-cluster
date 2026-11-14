@@ -1,6 +1,6 @@
 # Existing edge hostname; must stay byte-identical after the cutover so the
 # GitHub webhook configuration and the PaC controller URL keep working.
-host: "pipelines-as-code.192.168.1.200.sslip.io"
+host: "pipelines-as-code.settleman.uk"
 
 gateway:
   name: istio-internal

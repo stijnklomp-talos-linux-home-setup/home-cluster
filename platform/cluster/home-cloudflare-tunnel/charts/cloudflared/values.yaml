@@ -1,0 +1,75 @@
+# Cloudflare Tunnel connector (locally-managed tunnel).
+#
+# The tunnel UUID and its credentials JSON are runtime values. The committed
+# default UUID is all-zero so `helm template`/`helm lint` work offline; the
+# live run passes CLOUDFLARE_TUNNEL_ID (see helmfile.yaml).
+tunnelID: "00000000-0000-0000-0000-000000000000"
+
+image:
+  repository: cloudflare/cloudflared
+  tag: "2026.11.0"
+  pullPolicy: IfNotPresent
+
+replicas: 2
+
+credentialsSecret:
+  name: cloudflared-credentials
+  key: credentials.json
+
+# Public DNS suffix. The hosts below are the same names the Istio edge
+# Gateway terminates (or passes through to Pinniped).
+domain: settleman.uk
+
+gateway:
+  # The Service Istio generates for Gateway `istio-internal` in
+  # namespace `istio-ingress`. cloudflared speaks TLS to port 443.
+  service: istio-internal-istio
+  namespace: istio-ingress
+  port: 443
+
+# Public hostnames routed through the Gateway. Keep this list in sync with
+# the Gateway listeners in home-istio/charts/edge-gateway/values.yaml.
+httpHosts:
+  - argocd
+  - tekton
+  - pipelines-as-code
+  - login
+  - kubectl
+
+metrics:
+  port: 2000
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+podDisruptionBudget:
+  minAvailable: 1
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+  # Cloudflared's optional ICMP proxy (ping/traceroute to resources behind
+  # the tunnel) needs a ping socket. This sysctl is namespaced and safe; it
+  # lets the non-root user open one without adding NET_RAW.
+  sysctls:
+    - name: net.ipv4.ping_group_range
+      value: "65532 65532"
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+networkPolicy:
+  # Least-privilege Cilium policy: DNS, the Cloudflare edge (7844/TCP+UDP,
+  # 443/TCP) and the Istio Gateway. Ingress is limited to kubelet probes on
+  # the metrics port. Disable only while debugging connectivity.
+  enabled: true

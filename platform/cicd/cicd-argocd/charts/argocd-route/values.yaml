@@ -3,7 +3,7 @@
 # default here is a TEST-NET-1 documentation host.
 configs:
   cm:
-    url: "https://argocd.192.0.2.10.sslip.io"
+    url: "https://argocd.settleman.uk"
 
 gateway:
   name: istio-internal

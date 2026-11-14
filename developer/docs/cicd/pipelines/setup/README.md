@@ -31,8 +31,10 @@ contract is the [tenancy spec](../tenancy/spec.md).
    [Add a tenant](../tenancy/runbook.md#add-a-tenant).
 
 2. The public GitHub App (`pac-talos-linux-home-setup`) must be installed on the
-   owner. Webhooks arrive via the gosmee relay — no public IP or domain needed.
-   An installation on an owner that is not in the registry is inert.
+   owner. Webhooks arrive directly at
+   `https://pipelines-as-code.settleman.uk` (Cloudflare Tunnel) — no public
+   IP or router port-forward is needed. An installation on an owner that is
+   not in the registry is inert.
 
 3. Add `.tekton/pipelinerun.yaml` to the repo with the PaC annotations:
 

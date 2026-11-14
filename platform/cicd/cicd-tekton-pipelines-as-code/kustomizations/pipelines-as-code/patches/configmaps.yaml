@@ -4,10 +4,10 @@ metadata:
   name: pipelines-as-code-info
   namespace: pipelines-as-code
 data:
-  # Webhooks reach the controller via the gosmee relay (hook.pipelinesascode.com
-  # -> gosmee-client -> controller) until a domain + Cloudflare Tunnel exist.
-  controller-url: "https://pipelines-as-code.192.168.1.200.sslip.io"
-  tekton-dashboard-url: "https://tekton.192.168.1.200.sslip.io"
+  # GitHub reaches the controller directly through the public tunnel:
+  # https://pipelines-as-code.settleman.uk. The gosmee relay is retired.
+  controller-url: "https://pipelines-as-code.settleman.uk"
+  tekton-dashboard-url: "https://tekton.settleman.uk"
   provider: "GitHub App"
 ---
 apiVersion: v1
@@ -16,7 +16,7 @@ metadata:
   name: pipelines-as-code
   namespace: pipelines-as-code
 data:
-  tekton-dashboard-url: "https://tekton.192.168.1.200.sslip.io"
+  tekton-dashboard-url: "https://tekton.settleman.uk"
   # Auto-configure is OFF. The tenant registry (tenant-platform/values/tenants.yaml)
   # is the only way a repository becomes PaC-enabled: only the platform creates
   # Repository CRs. An unregistered owner that installs the GitHub App creates

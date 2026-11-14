@@ -1,0 +1,61 @@
+{{- if .Values.networkPolicy.enabled }}
+# Least-privilege policy for the connector:
+#   - egress: cluster DNS, the Cloudflare edge (7844 TCP+UDP, 443 TCP) and
+#     the Istio Gateway on 443;
+#   - ingress: kubelet probes on the metrics port only.
+# The tunnel is outbound-only, so no other ingress is needed.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cloudflared
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: {{ .Values.metrics.port | quote }}
+              protocol: TCP
+  egress:
+    # Cluster DNS (CoreDNS).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # Cloudflare edge (QUIC/TCP tunnel) and the API/update endpoints.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "7844"
+              protocol: TCP
+            - port: "7844"
+              protocol: UDP
+            - port: "443"
+              protocol: TCP
+    # Optional ICMP proxy (ping/traceroute to resources behind the tunnel).
+    - toEntities:
+        - world
+      icmps:
+        - fields:
+            - type: 8 # echo request
+              family: IPv4
+    # The Istio edge Gateway (HTTPS/SNI origin).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.gateway.namespace | quote }}
+      toPorts:
+        - ports:
+            - port: {{ .Values.gateway.port | quote }}
+              protocol: TCP
+{{- end }}

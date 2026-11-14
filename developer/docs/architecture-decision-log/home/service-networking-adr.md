@@ -46,7 +46,7 @@ rather than the default `All`, so no tenant namespace can attach a route.
 
 Tracked as checkboxes in the cutover runbook:
 
-- Public access: domain, Cloudflare Tunnel, DNS-01 issuer, public Gateway, route allowlist, public TLS.
+- Public access: **done 2026-11-14** — `settleman.uk`, Cloudflare Tunnel, DNS-01 issuer, public Gateway listeners, route allowlist and public TLS. Runbook: [operations/cloudflare-domain-cutover.md](../../operations/cloudflare-domain-cutover.md).
 - Observability: Istio metrics, Hive OpenTelemetry, Prometheus/Grafana/OTel stack.
 - PDB / second gateway replica.
 - Schema automation from service CI and a breaking-change gate.

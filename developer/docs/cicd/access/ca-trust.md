@@ -1,6 +1,19 @@
-# Trusting the home-cluster certificate (CA)
+# Trusting the internal cluster CA (home-root-ca)
 
-> **Non-technical summary:** when you open a cluster website (ArgoCD, Tekton Dashboard…) your device checks "who signed this site's certificate?". The cluster has its own signer — the **root CA** — and your device doesn't recognise it yet, so you get "untrusted" / "your connection is not private" warnings. Installing the root CA once tells your device "this signer is OK", and the warnings go away. It's a one-time setup per device.
+> **Public edge hosts do not need this page.** `argocd.settleman.uk`,
+> `tekton.settleman.uk`, `pipelines-as-code.settleman.uk`,
+> `login.settleman.uk` and `kubectl.settleman.uk` use publicly trusted Let's
+> Encrypt certificates from the `cloudflare-issuer`. Browsers and Go clients
+> trust them out of the box. This page is for **internal-only** services that
+> still use the `home-issuer` CA (and for the LAN split-horizon path if you
+> deliberately pin the home CA).
+
+> **Non-technical summary:** when you open an internal cluster website your
+> device checks "who signed this site's certificate?". The cluster has its own
+> signer — the **root CA** — and your device doesn't recognise it yet, so you
+> get "untrusted" / "your connection is not private" warnings. Installing the
+> root CA once tells your device "this signer is OK", and the warnings go
+> away. It's a one-time setup per device.
 
 ## 1. Get the CA file
 
@@ -53,13 +66,18 @@ sudo update-ca-certificates
 
 ## 4. Verify
 
-Open any cluster site, e.g. `https://argocd.<lb-ip>.sslip.io` (replace `<lb-ip>` with your ingress IP). If you no longer see a certificate warning, it worked.
+Open an internal-only cluster site that uses `home-issuer`. If you no longer
+see a certificate warning, it worked. The public edge hosts are already
+trusted — for those, `https://argocd.settleman.uk` should load without any
+import at all.
 
 Still warning? You likely have an old or duplicate entry — go back to step 2 and remove **all** "home-root-ca" entries, then reinstall the new file.
 
-> This page describes the *cluster's own* root CA used for LAN websites. The public internet (GitHub, AWS…) uses well-known CAs and needs nothing from you.
+> This page describes the *cluster's own* root CA used for internal websites.
+> The public internet (GitHub, AWS…) and the public `*.settleman.uk` edge use
+> well-known CAs and need nothing from you.
 
-## Go clients (Pinniped CLI, client-go) after the Istio cutover
+## Go clients (Pinniped CLI, client-go)
 
 Browsers, `curl` and OpenSSL compare certificate names canonically. Go's
 `crypto/x509` compares the raw issuer/subject encoding, so a leaf whose issuer
@@ -67,14 +85,15 @@ was encoded as `PrintableString` does not chain to a CA whose subject is
 `UTF8String`, even with the same key and name.
 
 The 100-year `home-root-ca` reissue changed that encoding. On 2026-11-01
-(ticket #12) the edge certificate (`internal-tls`) and the Pinniped supervisor
-leaf (`supervisor-public-tls`) were reissued against the current root; the
-impersonation-proxy chain was already consistent. Consequences:
+(ticket #12) the edge certificate and the Pinniped supervisor leaf were
+reissued against the current root. On 2026-11-14 the public edge moved to
+Let's Encrypt `cloudflare-issuer` certificates:
 
-- If a Go client fails with `x509: certificate signed by unknown authority`,
-  point it at the **current** `home-root-ca` bundle (or regenerate the Pinniped
-  kubeconfig). The old 90-day root certificate (`C0:3A:…`) is stale.
-- The Pinniped kubeconfig embeds the **impersonation-proxy** CA, not the home
-  root. Renewing the supervisor or edge leaf does not require a kubeconfig
-  change; the JWTAuthenticator is re-rendered with the current root instead.
+- The public edge hosts (`*.settleman.uk`) now chain to public roots. The
+  Pinniped kubeconfig should trust the **system CA bundle** (the generation
+  command in [access/README.md](README.md) passes it explicitly). Renewing an
+  origin certificate no longer requires re-rendering the `JWTAuthenticator` or
+  regenerating a kubeconfig.
+- Internal-only services that still use `home-issuer` keep the old rule: point
+  Go clients at the **current** `home-root-ca` bundle.
 - Do not regenerate the root CA to fix a client. Reissue the leaf.

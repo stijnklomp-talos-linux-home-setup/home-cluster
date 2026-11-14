@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-03 -->
+<!-- Managed by agent: opencode | Last updated: 2026-11-14 -->
 
 # AGENTS.md (developer/docs)
 
@@ -38,7 +38,7 @@ None — docs only.
 - **No secrets, no kubeconfigs with real creds, no IPs of the home LAN** — this repo is public.
 - Sensitive runbooks/ADRs go in `home-cluster-internal/wiki/` (restricted) and are linked, not duplicated.
 - Keep docs succinct; tables over prose.
-- When a domain + Cloudflare Tunnel land, update `cicd/access/README.md` (LAN vs WAN URL tables).
+- The public edge is `*.settleman.uk` via Cloudflare Tunnel; the cutover and Cloudflare-side steps live in `operations/cloudflare-domain-cutover.md`. Keep the access guide and the runbook in sync.
 
 ## Golden samples
 

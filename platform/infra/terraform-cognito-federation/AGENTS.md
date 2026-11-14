@@ -43,7 +43,7 @@ Overview of this component — see `README.md` for prose.
   - IdP metadata is vendored per IIC app in `modules/cognito-federation/saml/` (public cert — safe to commit; re-download on cert rotation).
 - `aws_identitystore_group.home_admins.group_id` (UUID) is the attribute to use for membership/principal references — `.id` is a composite `store/group` string that the SSO APIs reject.
 - Portal tiles: OIDC custom apps need `portal_options.sign_in_options.origin = "APPLICATION"`; SAML apps use the start-URL mechanism above.
-- Callback URLs must match the ingress hosts used by `home-sso-auth-rbac` (login + argo/oauth2/callback at `192.168.1.200.sslip.io`).
+- Callback URLs must match the ingress hosts used by `home-sso-auth-rbac` (login + argo/oauth2/callback at `settleman.uk`).
 - Groups here mirror `cluster-rbac` teams (admin, service-a) — keep in sync.
 - Never commit AWS credentials; outputs are `sensitive` and flow by hand into `home-sso-auth-rbac/secrets/*.yaml`.
 - Cross-repo rules: workspace root `AGENTS.md`.

@@ -149,9 +149,10 @@ private App can only be installed on its owner account.
 The App's permissions and events are already configured (Repository: Checks,
 Contents, Issues and Pull requests `Read & Write`, Metadata `Read-only`;
 Organization: Members `Read-only`; events `check_run`, `check_suite`,
-`commit_comment`, `issue_comment`, `pull_request`, `push`). Webhooks arrive via
-the gosmee relay (`hook.pipelinesascode.com`); no public IP or domain is
-needed. Do not create a per-owner App or a second controller.
+`commit_comment`, `issue_comment`, `pull_request`, `push`). Webhooks arrive at
+`https://pipelines-as-code.settleman.uk` through the Cloudflare Tunnel; no
+public IP or router port-forward is needed. Do not create a per-owner App or
+a second controller.
 
 ### 4. Create the tier secrets out-of-band
 
@@ -549,7 +550,7 @@ flows.
 | Build fails with `potentially insufficient UIDs or GIDs ... requested 0:42 for /etc/shadow` | The base image has files owned by a UID/GID outside the single mapping rootless Buildah gets under `restricted` (common: `alpine`, `nginx`, most distro images) | This is the rootless limitation described in **Rootless builder limitations**. Build from `FROM scratch` / an all-`0:0` image, or pre-flatten the base image. Do not relax PSA or add capabilities. |
 | `more than one PersistentVolumeClaim is bound` / PVC pending | Tekton coschedule is enabled, or two RWO Longhorn volumes are requested in one TaskRun | Confirm TektonConfig `coschedule: disabled`. Use one plan+apply pair at a time per deploy tenant (the plan PVC is RWO). Use `emptyDir` for probes that do not need persistence. `kubectl get pvc -n <ns>`; `kubectl describe pvc -n <ns> <pvc>`. |
 | Namespace stuck in `Terminating` | Finalizers, pods that will not stop, PVC/Longhorn volume cleanup, or a failing webhook | `kubectl get ns <ns> -o json`; `kubectl get all,pvc,repositories.pipelinesascode.tekton.dev -n <ns>`; `kubectl -n longhorn-system get volumes.longhorn.io`. Wait for Longhorn to detach; remove a finalizer only after confirming the resource is gone and the data is backed up. The pruner uses `--wait=false`, so a terminating namespace is normal for a while. |
-| PaC does not trigger | Repository not in the registry, App not installed on the owner, auto-configure off, webhook relay down, missing/wrong `.tekton/` annotations, duplicate URL, or `/ok-to-test` required | `kubectl get repositories.pipelinesascode.tekton.dev -n <tenant-namespace>`; GitHub App → **Advanced → Recent Deliveries**; `kubectl -n pipelines-as-code logs deploy/pipelines-as-code-controller`; `kubectl -n pipelines-as-code logs deploy/gosmee-client`; confirm the repo has `.tekton/*.yaml` on the event branch with `on-event`/`on-target-branch`. Unknown installations are inert by design. |
+| PaC does not trigger | Repository not in the registry, App not installed on the owner, auto-configure off, public webhook unreachable (Cloudflare tunnel down), missing/wrong `.tekton/` annotations, duplicate URL, or `/ok-to-test` required | `kubectl get repositories.pipelinesascode.tekton.dev -n <tenant-namespace>`; GitHub App → **Advanced → Recent Deliveries**; `kubectl -n pipelines-as-code logs deploy/pipelines-as-code-controller`; `kubectl -n cloudflared logs deploy/cloudflared`; confirm the repo has `.tekton/*.yaml` on the event branch with `on-event`/`on-target-branch`. Unknown installations are inert by design. |
 | Developer sees no tenant resources in the dashboard | Email mismatch, binding not applied, stale dashboard namespace pin, or missing namespace-lister CRB | `kubectl get rolebinding -n <tenant-namespace> \| grep tekton-developer`; `kubectl get clusterrolebinding \| grep tekton-namespace-lister`; `kubectl auth can-i ... --as=<email>`; confirm the dashboard runs with `--namespaces=` and impersonation. Re-apply the registry after editing `developers`. |
 | Image push fails with 401/403 | Tenant registry Secret missing or referenced by the wrong name; `.tekton/` uses the operator's secret name | `kubectl get secrets -n <tenant-namespace>`; create the tenant's `docker-registry` Secret; point the `docker-credentials` workspace at it. A build tenant must not use `dockerhub-docker-config`. |
 

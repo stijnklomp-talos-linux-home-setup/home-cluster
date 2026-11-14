@@ -1,5 +1,14 @@
 # Istio edge + ambient cutover (big-bang)
 
+
+> **Historical document (ticket #12).** This cutover ran with
+> `*.sslip.io` hostnames. On 2026-11-14 the public edge moved to
+> `*.settleman.uk` behind a Cloudflare Tunnel; the current hosts,
+> certificates and apply order are in
+> [cloudflare-domain-cutover.md](cloudflare-domain-cutover.md). The
+> commands and rollback steps below are the historical record and still work
+> only if the old hostnames/certificates are restored.
+
 Replace `ingress-nginx` with an Istio 1.31.x internal gateway, enable ambient mTLS, and migrate ArgoCD, Tekton Dashboard, PaC and Pinniped in one window. Public access and observability are deferred.
 
 > This is a public document: use `<lb-ip>` for the MetalLB address. The real address lives in the cluster configuration, not here.
@@ -388,7 +397,7 @@ If Pinniped's mixed 443 listener fails, use a separate address/port or an Istio-
 
 ## Deferred / follow-ups
 
-- [ ] **Public access:** domain, Cloudflare Tunnel, DNS-01 issuer, public `Gateway`, public-route allowlist, public TLS. Only the Next.js UI gets a public route; backends stay private. Update `cicd/access/README.md` when it lands.
+- [x] **Public access:** domain, Cloudflare Tunnel, DNS-01 issuer, public `Gateway`, public-route allowlist, public TLS. Done 2026-11-14 with `settleman.uk`; see [cloudflare-domain-cutover.md](cloudflare-domain-cutover.md). Tenant namespaces still have no edge routes.
 - [ ] **Observability:** Istio metrics, Hive OpenTelemetry traces, and the Prometheus/Grafana/OTel stack they need.
 - [ ] **PDB / second gateway replica:** revisit if downtime becomes unacceptable.
 - [ ] **Schema automation:** service CI triggers composition; add a breaking-change gate.

@@ -4,5 +4,7 @@ resources:
   - root-ca.yaml
   - root-ca-certificate.yaml
   - home-issuer.yaml
-  # cloudflare-issuer.yaml is intentionally NOT included yet (no domain).
-  # Add it to resources when a domain + Cloudflare API token exist.
+  # Public ACME certificates for the Cloudflare-fronted edge (settleman.uk).
+  # Requires Secret cloudflare-api-token-secret in the cert-manager
+  # namespace; see cloudflare-issuer.yaml.
+  - cloudflare-issuer.yaml

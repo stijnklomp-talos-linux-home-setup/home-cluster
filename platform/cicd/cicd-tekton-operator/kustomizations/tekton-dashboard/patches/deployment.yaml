@@ -29,7 +29,7 @@ spec:
             - --external-logs=
             - --log-format=json
             - --log-level=info
-            - --logout-url=https://tekton.192.168.1.200.sslip.io/oauth2/sign_out?rd=https%3A%2F%2Ftekton.192.168.1.200.sslip.io
+            - --logout-url=https://tekton.settleman.uk/oauth2/sign_out?rd=https%3A%2F%2Ftekton.settleman.uk
             - --namespaces=
             - --pipelines-namespace=tekton-pipelines
             - --port=9097
