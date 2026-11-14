@@ -254,7 +254,7 @@ The callback URLs are now:
 - `https://login.settleman.uk/callback` (Pinniped client)
 - `https://tekton.settleman.uk/oauth2/callback` (oauth2-proxy client)
 - `https://argocd.settleman.uk/auth/callback` (ArgoCD client)
-- `http://localhost:8085/auth/callback` (ArgoCD CLI `--sso`; same `argocd` client)
+- `http://localhost:8085/auth/callback` (separate public `argocd-cli` client; its ID is `oidc.config.cliClientID`)
 
 ### 6.2 IAM Identity Center portal tiles (console)
 

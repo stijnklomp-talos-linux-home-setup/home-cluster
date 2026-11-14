@@ -20,7 +20,7 @@ Overview of this component — see `README.md` for prose.
 | Task | Command |
 |------|---------|
 | Initial admin password | `kubectl get secret -n argo argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` (local admin is break-glass only; SSO is the login path) |
-| Argocd CLI (login via SSO) | `argocd login argocd.settleman.uk --sso` — the `argocd` Cognito client allows `http://localhost:8085/auth/callback` for the CLI's local callback |
+| Argocd CLI (login via SSO) | `argocd login argocd.settleman.uk --sso` — uses the public `argocd-cli` Cognito client (`cliClientID` in `oidc.config`) with `http://localhost:8085/auth/callback` |
 
 ## Key files
 

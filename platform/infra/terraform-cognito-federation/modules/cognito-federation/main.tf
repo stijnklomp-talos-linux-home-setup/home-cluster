@@ -123,10 +123,6 @@ resource "aws_cognito_user_pool_client" "argocd" {
 
   callback_urls = [
     "https://argocd.${local.domain}/auth/callback",
-    # `argocd login --sso` starts a local server and sends this callback
-    # directly to Cognito. Without it the CLI fails with redirect_mismatch.
-    # The default --sso-port is 8085; add another entry if you change it.
-    "http://localhost:8085/auth/callback",
   ]
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
@@ -136,6 +132,33 @@ resource "aws_cognito_user_pool_client" "argocd" {
   # in this pool).
   allowed_oauth_scopes = ["openid", "email", "profile"]
   explicit_auth_flows  = ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+}
+
+# Public (secret-less) client for `argocd login --sso`.
+#
+# The ArgoCD CLI starts a local server and sends
+# http://localhost:8085/auth/callback directly to Cognito. It cannot
+# authenticate a confidential client (the UI client has a secret), so the CLI
+# uses this separate public client via `cliClientID` in argocd-cm. The CLI
+# uses PKCE, which Cognito accepts for public clients.
+resource "aws_cognito_user_pool_client" "argocd_cli" {
+  name         = "argocd-cli"
+  user_pool_id = aws_cognito_user_pool.home.id
+
+  generate_secret = false
+
+  supported_identity_providers = ["AWSSSO-ARGOCD"]
+  depends_on                   = [aws_cognito_identity_provider.iic_saml_argocd]
+
+  callback_urls = [
+    # Default `argocd login --sso` callback. Add another entry if you use
+    # --sso-port with a non-default port.
+    "http://localhost:8085/auth/callback",
+  ]
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email", "profile"]
+  explicit_auth_flows                  = ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
 }
 
 # --- SAML federation (AWS SSO tiles) --------------------------------------
@@ -223,6 +246,12 @@ resource "aws_cognito_managed_login_branding" "oauth2_proxy" {
 resource "aws_cognito_managed_login_branding" "argocd" {
   user_pool_id                = aws_cognito_user_pool.home.id
   client_id                   = aws_cognito_user_pool_client.argocd.id
+  use_cognito_provided_values = true
+}
+
+resource "aws_cognito_managed_login_branding" "argocd_cli" {
+  user_pool_id                = aws_cognito_user_pool.home.id
+  client_id                   = aws_cognito_user_pool_client.argocd_cli.id
   use_cognito_provided_values = true
 }
 

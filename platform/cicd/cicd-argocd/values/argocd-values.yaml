@@ -19,7 +19,7 @@ configs:
     # ArgoCD v3 has no header auth). The 'argocd' Cognito client is AWSSSO-only,
     # so the hosted UI shows only "Continue with AWS SSO". Callback is
     # https://argocd.settleman.uk/auth/callback (registered in the client).
-    # oidc.config (issuer/clientID/clientSecret) lives in
+    # oidc.config (issuer/clientID/cliClientID/clientSecret) lives in
     # secrets/argocd-secrets.yaml — see the example there.
 
     # Declarative repo credentials (one classic PAT for all owners — see

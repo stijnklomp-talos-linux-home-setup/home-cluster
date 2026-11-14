@@ -32,3 +32,7 @@ output "argocd_client_secret" {
   value     = aws_cognito_user_pool_client.argocd.client_secret
   sensitive = true
 }
+
+output "argocd_cli_client_id" {
+  value = aws_cognito_user_pool_client.argocd_cli.id
+}
