@@ -123,6 +123,10 @@ resource "aws_cognito_user_pool_client" "argocd" {
 
   callback_urls = [
     "https://argocd.${local.domain}/auth/callback",
+    # `argocd login --sso` starts a local server and sends this callback
+    # directly to Cognito. Without it the CLI fails with redirect_mismatch.
+    # The default --sso-port is 8085; add another entry if you change it.
+    "http://localhost:8085/auth/callback",
   ]
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
