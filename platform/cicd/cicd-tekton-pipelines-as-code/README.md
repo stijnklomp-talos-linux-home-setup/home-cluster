@@ -76,6 +76,18 @@ not match the tenant namespace label is denied by the
 `tenant-platform-repository-owner` ValidatingAdmissionPolicy (defense-in-depth;
 the registry is the primary control).
 
+## Retention
+
+PaC keeps only the 3 most recent PipelineRuns per repository
+(`default-max-keep-runs: "3"`); a repository can raise that with
+`pipelinesascode.tekton.dev/max-keep-runs`, capped at 10 by
+`max-keep-run-upper-limit`. Each run owns its `volumeClaimTemplate` PVCs, so
+deleting the run frees the PVC and its Longhorn volume. The Tekton pruner (24h)
+still removes finished manual runs and is the time-based backstop. Keep the
+default at or below the smallest tenant PVC quota (the build tier allows 4); a
+higher per-repository limit needs a tenant quota override. See
+`developer/docs/cicd/pipelines/retention/README.md`.
+
 ## Deploy
 
 ```sh

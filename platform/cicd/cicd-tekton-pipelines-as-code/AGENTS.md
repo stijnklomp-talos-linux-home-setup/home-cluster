@@ -26,7 +26,7 @@ Full command table lives in the Setup section; offline validation: `helm templat
 | File | Notes |
 |------|-------|
 | `kustomizations/upstream/pipelines-as-code-0.50.0.yaml` | upstream release manifest (refresh via documented curl in README) |
-| `kustomizations/pipelines-as-code/patches/configmaps.yaml` | controller URL (`pipelines-as-code.settleman.uk`) + dashboard URL + **PaC settings**: `auto-configure-new-github-repo: "false"`, auto-configure templates deleted (`null`), `require-ok-to-test-sha` |
+| `kustomizations/pipelines-as-code/patches/configmaps.yaml` | controller URL (`pipelines-as-code.settleman.uk`) + dashboard URL + **PaC settings**: `auto-configure-new-github-repo: "false"`, auto-configure templates deleted (`null`), `require-ok-to-test-sha`, retention (`default-max-keep-runs: "3"`, `max-keep-run-upper-limit: "10"`) |
 | `charts/expose-pipelines-as-code/` | HTTPRoute `pipelines-as-code` -> `pipelines-as-code-controller:8080`, attached by `sectionName: https-pac` to the Istio gateway; TLS terminates at the Gateway |
 | `secrets/pipelines-as-code-github-secrets.example.yaml` | GitHub App id/key/webhook placeholders; the webhook URL is configured in GitHub, not in the Secret |
 
@@ -42,6 +42,7 @@ Full command table lives in the Setup section; offline validation: `helm templat
 - Upstream manifest must be re-downloaded on bump, never edited in place.
 - The webhook endpoint is public: PaC's HMAC validation of the webhook secret is the authentication boundary. If Cloudflare bot protection challenges GitHub deliveries, add a WAF skip rule for this hostname (runbook: `developer/docs/operations/cloudflare-domain-cutover.md`).
 - The GitHub App `repository` event is now optional: it only matters for auto-configure, which is off. Keep `push`, `pull_request`, `check_run`, `check_suite`, `commit_comment` and `issue_comment`.
+- Retention is deliberately two-layered: PaC keeps the 3 most recent runs per repository (`default-max-keep-runs`, raised per run up to 10 via `max-keep-runs`), and the Tekton pruner deletes anything finished over 24h. Per-run PVCs are owned by their PipelineRun, so deleting the run frees the PVC. Keep the default low enough for the 4-PVC build tier; raising it requires a tenant quota override.
 - Cross-repo rules: workspace root `AGENTS.md`.
 
 ## Security

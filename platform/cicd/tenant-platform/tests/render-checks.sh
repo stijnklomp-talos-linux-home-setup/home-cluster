@@ -155,6 +155,20 @@ else
   ok "PaC chart directory pipelines-as-code-repositories is deleted"
 fi
 
+echo "== PaC run retention =="
+if grep -q 'default-max-keep-runs: "3"' \
+    "${PAC_DIR}/kustomizations/pipelines-as-code/patches/configmaps.yaml"; then
+  ok "PaC keeps the 3 most recent runs per repository by default"
+else
+  bad "PaC default-max-keep-runs is not 3"
+fi
+if grep -q 'max-keep-run-upper-limit: "10"' \
+    "${PAC_DIR}/kustomizations/pipelines-as-code/patches/configmaps.yaml"; then
+  ok "PaC caps per-repository max-keep-runs at 10"
+else
+  bad "PaC max-keep-run-upper-limit is not 10"
+fi
+
 echo "== TektonConfig (operator) =="
 if docker run --rm \
     -v "${COMPONENT_DIR}/../cicd-tekton-operator:/src:ro" \

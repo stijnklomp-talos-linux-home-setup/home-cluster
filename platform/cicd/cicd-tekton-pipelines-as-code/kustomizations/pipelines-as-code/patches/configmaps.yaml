@@ -32,3 +32,10 @@ data:
   auto-configure-repo-repository-template: null
   # Hardening: /ok-to-test comments must include the commit SHA (GitHub only).
   require-ok-to-test-sha: "true"
+  # Retention: keep only the most recent PaC runs per repository. Each run owns
+  # its volumeClaimTemplate PVCs, so deleting the run frees the PVC and its
+  # Longhorn volume. 3 fits the build tier's 4-PVC quota (plus a registry cache);
+  # a repository may raise it with the `max-keep-runs` annotation up to 10. The
+  # Tekton pruner (24h) remains the time-based backstop for non-PaC runs.
+  default-max-keep-runs: "3"
+  max-keep-run-upper-limit: "10"
