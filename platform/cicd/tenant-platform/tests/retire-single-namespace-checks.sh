@@ -9,7 +9,7 @@
 #   - the shared Tasks/Pipelines and the Tekton config/dashboard remain;
 #   - the obsolete Helm releases (`pipelines-as-code-repositories`,
 #     `cicd-tekton-tekton-bot`) are gone from the `default` namespace;
-#   - both registry tenants still have every per-tenant object;
+#   - every registry tenant still has every per-tenant object;
 #   - no `tekton-bot` SA or `npm-npmrc` ConfigMap exists outside a tenant
 #     namespace (tenant-platform is the only owner).
 #
@@ -30,6 +30,8 @@ BUILD_NS="stijnklomp-lave"
 BUILD_OWNER="stijnklomp-LAVE"
 ORG_NS="stijnklomp-talos-linux-home-setup"
 ORG_OWNER="stijnklomp-talos-linux-home-setup"
+LOST_NS="lost-video-game"
+LOST_OWNER="lost-video-game"
 HELM_NS="default"
 
 if [ -z "${KUBECONFIG_DIR}" ]; then
@@ -135,10 +137,19 @@ eq "org tenant label" \
   "$(get "${ORG_NS}" namespace "${ORG_NS}" '{.metadata.labels.home\.cluster/tenant}')" "${ORG_OWNER}"
 eq "org tier label" \
   "$(get "${ORG_NS}" namespace "${ORG_NS}" '{.metadata.labels.home\.cluster/tier}')" "deploy"
+eq "private build namespace exists" \
+  "$(get "${LOST_NS}" namespace "${LOST_NS}" '{.metadata.name}')" "${LOST_NS}"
+eq "private build tenant label" \
+  "$(get "${LOST_NS}" namespace "${LOST_NS}" '{.metadata.labels.home\.cluster/tenant}')" "${LOST_OWNER}"
+eq "private build tier label" \
+  "$(get "${LOST_NS}" namespace "${LOST_NS}" '{.metadata.labels.home\.cluster/tier}')" "build"
 eq "build Repository CR count" "$(count "${BUILD_NS}" repositories.pipelinesascode.tekton.dev)" "1"
 eq "org Repository CR count" "$(count "${ORG_NS}" repositories.pipelinesascode.tekton.dev)" "17"
+eq "private build Repository CR count" "$(count "${LOST_NS}" repositories.pipelinesascode.tekton.dev)" "1"
+eq "private build cache PVC" \
+  "$(get "${LOST_NS}" pvc lost-video-game-ci-cache '{.metadata.name}')" "lost-video-game-ci-cache"
 
-for ns in "${BUILD_NS}" "${ORG_NS}"; do
+for ns in "${BUILD_NS}" "${ORG_NS}" "${LOST_NS}"; do
   eq "${ns}: tekton-bot SA" "$(get "${ns}" serviceaccount tekton-bot '{.metadata.name}')" "tekton-bot"
   eq "${ns}: SA does not automount a token" \
     "$(get "${ns}" serviceaccount tekton-bot '{.automountServiceAccountToken}')" "false"
@@ -147,9 +158,11 @@ for ns in "${BUILD_NS}" "${ORG_NS}"; do
     "$(get "${ns}" ciliumnetworkpolicy tenant-sandbox '{.metadata.name}')" "tenant-sandbox"
   eq "${ns}: ResourceQuota" "$(get "${ns}" resourcequota tenant-quota '{.metadata.name}')" "tenant-quota"
   eq "${ns}: LimitRange" "$(get "${ns}" limitrange tenant-limits '{.metadata.name}')" "tenant-limits"
-  eq "${ns}: developer RoleBinding" \
-    "$(get "${ns}" rolebinding tekton-developer-stijnklomp1-hotmail-com '{.roleRef.name}')" \
-    "tekton-developer"
+  if [ "${ns}" != "${LOST_NS}" ]; then
+    eq "${ns}: developer RoleBinding" \
+      "$(get "${ns}" rolebinding tekton-developer-stijnklomp1-hotmail-com '{.roleRef.name}')" \
+      "tekton-developer"
+  fi
 done
 eq "deduped namespace-lister ClusterRoleBinding" \
   "$(kubectl get clusterrolebinding tekton-namespace-lister-stijnklomp1-hotmail-com \
@@ -158,16 +171,16 @@ eq "deduped namespace-lister ClusterRoleBinding" \
 
 echo "== tenant objects exist only in tenant namespaces =="
 eq "tekton-bot SA namespaces" "$(names_of serviceaccount tekton-bot)" \
-  "${BUILD_NS},${ORG_NS}"
+  "${LOST_NS},${BUILD_NS},${ORG_NS}"
 eq "npm-npmrc ConfigMap namespaces" "$(names_of configmap npm-npmrc)" \
-  "${BUILD_NS},${ORG_NS}"
+  "${LOST_NS},${BUILD_NS},${ORG_NS}"
 eq "Repository CR namespaces" "$(names_of repositories.pipelinesascode.tekton.dev test-app)" \
   "${BUILD_NS}"
-eq "all Repository CRs are in the two tenant namespaces" \
+eq "all Repository CRs are in the three tenant namespaces" \
   "$(kubectl get repositories.pipelinesascode.tekton.dev -A \
       -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' 2>/dev/null \
       | sort -u | paste -sd, - || true)" \
-  "${BUILD_NS},${ORG_NS}"
+  "${LOST_NS},${BUILD_NS},${ORG_NS}"
 
 echo
 if [ "${failure}" -ne 0 ]; then

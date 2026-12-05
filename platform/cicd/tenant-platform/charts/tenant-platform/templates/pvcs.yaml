@@ -1,0 +1,35 @@
+# Optional per-tenant PVCs from the registry `persistentVolumeClaims[]` list.
+# They exist so a persistent CI cache survives PipelineRuns without the tenant
+# (or a PipelineRun) needing Kubernetes API access to create it: build tenants
+# have no API egress and `tekton-bot` has no write RBAC.
+#
+# A PipelineRun uses one by name (volumeClaimTemplate creates a fresh volume and
+# cannot persist):
+#
+#   workspaces:
+#     - name: cache
+#       persistentVolumeClaim:
+#         claimName: lost-video-game-ci-cache
+#
+# Helm deletes a PVC when its registry entry is removed on a later upgrade, and
+# the namespace pruner deletes it with the namespace. Treat the volume as a
+# cache: assume it can disappear.
+{{- range $tenant := .Values.tenants }}
+{{- range $pvc := ($tenant.persistentVolumeClaims | default list) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $pvc.name }}
+  namespace: {{ $tenant.namespace }}
+spec:
+  accessModes:
+{{ toYaml (default (list "ReadWriteOnce") $pvc.accessModes) | indent 4 }}
+{{- with $pvc.storageClassName }}
+  storageClassName: {{ . | quote }}
+{{- end }}
+  resources:
+    requests:
+      storage: {{ $pvc.size | quote }}
+{{- end }}
+{{- end }}

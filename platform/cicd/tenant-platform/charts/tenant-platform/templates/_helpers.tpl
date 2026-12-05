@@ -106,6 +106,53 @@ bad registry does not need one render per typo. Called from validate.yaml.
 {{- $errors = append $errors (printf "%s: limitRange must be a map with default/defaultRequest" $where) -}}
 {{- end -}}
 
+{{- if hasKey $tenant "persistentVolumeClaims" -}}
+{{- if not (kindIs "slice" $tenant.persistentVolumeClaims) -}}
+{{- $errors = append $errors (printf "%s: persistentVolumeClaims must be a list" $where) -}}
+{{- else -}}
+{{- $pvcNames := dict -}}
+{{- $validAccessModes := list "ReadWriteOnce" "ReadOnlyMany" "ReadWriteMany" "ReadWriteOncePod" -}}
+{{- range $k, $pvc := $tenant.persistentVolumeClaims -}}
+{{- $pvcWhere := printf "%s.persistentVolumeClaims[%d]" $where $k -}}
+{{- if not (kindIs "map" $pvc) -}}
+{{- $errors = append $errors (printf "%s: must be a map with name and size" $pvcWhere) -}}
+{{- else -}}
+{{- $name := $pvc.name | default "" | toString -}}
+{{- $size := $pvc.size | default "" | toString -}}
+{{- if not $name -}}
+{{- $errors = append $errors (printf "%s: name is required" $pvcWhere) -}}
+{{- else -}}
+{{- if or (gt (len $name) 253) (not (regexMatch $dnsSubdomain $name)) -}}
+{{- $errors = append $errors (printf "%s: name %q is not a valid DNS subdomain (lowercase alphanumerics, '-' and '.')" $pvcWhere $name) -}}
+{{- end -}}
+{{- if hasKey $pvcNames $name -}}
+{{- $errors = append $errors (printf "%s: duplicate PVC name %q in namespace %q" $pvcWhere $name $namespace) -}}
+{{- else -}}
+{{- $_ := set $pvcNames $name $pvcWhere -}}
+{{- end -}}
+{{- end -}}
+{{- if not $size -}}
+{{- $errors = append $errors (printf "%s: size is required (for example 20Gi)" $pvcWhere) -}}
+{{- end -}}
+{{- if hasKey $pvc "accessModes" -}}
+{{- if not (kindIs "slice" $pvc.accessModes) -}}
+{{- $errors = append $errors (printf "%s: accessModes must be a list" $pvcWhere) -}}
+{{- else -}}
+{{- range $accessMode := $pvc.accessModes -}}
+{{- if not (has (toString $accessMode) $validAccessModes) -}}
+{{- $errors = append $errors (printf "%s: accessModes contains %q, expected one of ReadWriteOnce, ReadOnlyMany, ReadWriteMany, ReadWriteOncePod" $pvcWhere $accessMode) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $pvc "storageClassName") (not (kindIs "string" $pvc.storageClassName)) -}}
+{{- $errors = append $errors (printf "%s: storageClassName must be a string" $pvcWhere) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- if hasKey $tenant "developers" -}}
 {{- if not (kindIs "slice" $tenant.developers) -}}
 {{- $errors = append $errors (printf "%s: developers must be a list of email addresses" $where) -}}

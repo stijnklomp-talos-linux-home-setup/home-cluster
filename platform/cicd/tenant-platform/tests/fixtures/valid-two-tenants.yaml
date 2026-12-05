@@ -18,6 +18,11 @@ tenants:
         url: https://github.com/acme/widgets
       - name: app
         url: https://github.com/acme/app
+    persistentVolumeClaims:
+      - name: shared-cache
+        size: 5Gi
+        accessModes: [ReadWriteMany]
+        storageClassName: longhorn
   - owner: acme-deploy
     namespace: acme-deploy
     tier: deploy

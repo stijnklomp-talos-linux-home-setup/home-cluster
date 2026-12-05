@@ -81,6 +81,11 @@ tenants:
       - name: <repo-name>          # Repository CR name; unique per namespace
         url: https://github.com/<github-owner>/<repo-name>
     concurrencyLimit: 2            # optional; default 2
+    persistentVolumeClaims:        # optional; chart-managed PVCs in the namespace
+      - name: <pvc-name>           # unique per namespace
+        size: 20Gi                 # required
+        accessModes: [ReadWriteOnce]   # optional; default [ReadWriteOnce]
+        storageClassName: longhorn     # optional; cluster default when omitted
 ```
 
 Rules:
@@ -93,6 +98,10 @@ Rules:
   shares the organization's tier.
 - `developers` is optional. Emails are personal data; the registry is public, so
   only add an address the developer agrees to publish.
+- `persistentVolumeClaims[]` is optional and creates persistent volumes in the
+  tenant namespace. A `ReadWriteOnce` volume needs `concurrencyLimit: 1` (a
+  second concurrent run blocks at attach). Allow parallel runs only with
+  `ReadWriteMany` and per-run subdirectories.
 
 Validate the render before touching the cluster:
 
@@ -128,6 +137,7 @@ The chart creates, for the new entry:
 - `ConfigMap npm-npmrc`;
 - one `Repository` CR per `repos[]` entry with `source` provenance and the
   registry concurrency limit;
+- one `PersistentVolumeClaim` per `persistentVolumeClaims[]` entry;
 - one `RoleBinding` per developer and one deduped `tekton-namespace-lister`
   ClusterRoleBinding per unique email.
 

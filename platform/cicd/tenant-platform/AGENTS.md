@@ -1,11 +1,11 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-10-24 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-05 -->
 
 # AGENTS.md (tenant-platform)
 
 PaC tenancy platform: one registry entry (`values/tenants.yaml`) renders one
 tenant namespace plus quota, LimitRange, Cilium policy, `tekton-bot` SA,
-`npm-npmrc`, Repository CRs and developer RBAC. A cluster-wide
+`npm-npmrc`, Repository CRs, optional registry PVCs and developer RBAC. A cluster-wide
 `ValidatingAdmissionPolicy` binds every Repository CR to its namespace's
 `home.cluster/tenant` label (the `pipelines-as-code` namespace is exempt; no global CR exists today). Spec:
 `developer/docs/cicd/pipelines/tenancy/spec.md`; ADRs under
@@ -56,6 +56,7 @@ docker run --rm -v "$PWD/tenant-platform:/src" -w /src \
 | `charts/tenant-platform/templates/quotas.yaml` | ResourceQuota + LimitRange per tier with per-tenant overrides |
 | `charts/tenant-platform/templates/networkpolicy.yaml` | `tenant-sandbox` CiliumNetworkPolicy; API allow only for `deploy` |
 | `charts/tenant-platform/templates/repositories.yaml` | one Repository CR per `repos[]`, `source` provenance |
+| `charts/tenant-platform/templates/pvcs.yaml` | one PVC per `persistentVolumeClaims[]` (persistent caches; `volumeClaimTemplate` cannot persist) |
 | `charts/tenant-platform/templates/admission-policy.yaml` | cluster-wide `ValidatingAdmissionPolicy` + binding: Repository URL owner must match the namespace label; `pipelines-as-code` exempt |
 | `charts/tenant-platform/templates/developer-rbac.yaml` | per-tenant RoleBindings + deduped namespace-lister CRBs |
 | `charts/tenant-platform/templates/prune-hook.yaml` | post-install/post-upgrade Job + least-privilege RBAC; refuses an empty registry unless `pruner.allowEmptyRegistry=true` |
@@ -72,9 +73,13 @@ docker run --rm -v "$PWD/tenant-platform:/src" -w /src \
 
 - **Never derive a namespace from an owner at runtime.** The registry carries
   the explicit alias; uppercase logins are valid owners but invalid namespaces.
-- The chart owns only platform objects. PaC owns PipelineRuns/TaskRuns/pods/PVCs
-  and the per-run git auth secret; the SSO/RBAC repo owns the `tekton-developer`
-  and `tekton-namespace-lister` ClusterRoles.
+- The chart owns platform objects and registry-declared persistent PVCs
+  (`persistentVolumeClaims[]`). PaC owns PipelineRuns/TaskRuns/pods, per-run PVCs
+  (`volumeClaimTemplate`) and the per-run git auth secret; the SSO/RBAC repo owns
+  the `tekton-developer` and `tekton-namespace-lister` ClusterRoles.
+- A registry PVC is shared by every run in the namespace. Keep
+  `concurrencyLimit: 1` for a `ReadWriteOnce` volume; use `ReadWriteMany` plus
+  per-run subdirectories only when parallel runs are required.
 - A tenant namespace must never receive operator credentials (Docker Hub, GHCR,
   AWS, GitOps) or deploy credentials for a `build` tenant.
 - Do not add a Secret template to this chart. The deploy tenant's secrets,
@@ -129,6 +134,7 @@ docker run --rm -v "$PWD/tenant-platform:/src" -w /src \
 - [ ] live `tests/admission-checks.sh` passes after changing the policy
 - [ ] live `tests/retire-single-namespace-checks.sh` passes (no tenant objects in `tekton-pipelines`)
 - [ ] registry namespaces are explicit DNS-1123 labels
+- [ ] registry PVC access mode and `concurrencyLimit` agree (RWO → 1)
 - [ ] `helmfile template` renders
 - [ ] no Secret added to the chart
 - [ ] no tenant name hardcoded in templates
@@ -137,14 +143,19 @@ docker run --rm -v "$PWD/tenant-platform:/src" -w /src \
 
 ## Examples
 
-The real registry (`values/tenants.yaml`) has two tenants:
+The real registry (`values/tenants.yaml`) has three tenants:
 
 - build: `stijnklomp-LAVE` → `stijnklomp-lave`, one repo (`test-app`), one
   developer binding (`stijnklomp1@hotmail.com`) used by the live RBAC
   acceptance check in the SSO/RBAC repo;
 - deploy: `stijnklomp-talos-linux-home-setup` →
   `stijnklomp-talos-linux-home-setup`, all 17 org repositories, the same
-  developer, deploy secrets and the terragrunt plan PVC.
+  developer, deploy secrets and the terragrunt plan PVC;
+- build: `lost-video-game` → `lost-video-game`, one private repo,
+  `concurrencyLimit: 1`, a per-tenant quota override (`requests.storage: 70Gi`,
+  `persistentvolumeclaims: 12`) and the 50Gi `ReadWriteOnce`
+  `lost-video-game-ci-cache` PVC
+  (Cargo/`just`/native-library cache).
 
 `tests/fixtures/valid-two-tenants.yaml` is a build+deploy fixture used by the
 offline checks.

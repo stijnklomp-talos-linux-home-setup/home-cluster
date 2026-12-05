@@ -69,6 +69,11 @@ tenants:
       - name: <dns-subdomain>      # required, unique per namespace
         url: <https://github.com/owner/repo>
     concurrencyLimit: 2            # optional, default 2
+    persistentVolumeClaims:        # optional; platform-managed PVCs in the namespace
+      - name: <dns-subdomain>      # required, unique per namespace
+        size: 20Gi                 # required
+        accessModes: [ReadWriteOnce]   # optional, default [ReadWriteOnce]
+        storageClassName: longhorn     # optional, cluster default when omitted
 ```
 
 Validation rules:
@@ -79,6 +84,7 @@ Validation rules:
 - `repos[].url` is unique within the tenant namespace.
 - `tier` is `build` or `deploy`.
 - `developers` may be empty. Email addresses are personal data; do not commit them to a public repository if that is a concern.
+- `persistentVolumeClaims[]` is optional. `name` is a DNS subdomain unique within the tenant namespace, `size` is required, `accessModes` is a subset of the four Kubernetes modes (default `ReadWriteOnce`) and `storageClassName` defaults to the cluster default.
 - The registry is applied with GitOps or `helmfile apply`; there is no other list of namespaces or repositories.
 
 ## GitHub authentication
@@ -105,6 +111,7 @@ For every registry entry the platform must produce:
 | `ServiceAccount` `tekton-bot` | Exists in every tenant namespace; no RoleBinding and no automounted token. |
 | `ConfigMap` `npm-npmrc` | Points at the Verdaccio cache; the `npm-install-v1` task reads it as a workspace. |
 | `Repository` CR per repo | Namespace = tenant namespace; name = `repos[].name`; `spec.url`; `spec.concurrency_limit`; `spec.settings.pipelinerun_provenance: source`. |
+| `PersistentVolumeClaim` per `persistentVolumeClaims[]` entry | Optional. Namespace = tenant namespace; name = entry `name`; `spec.resources.requests.storage` = `size`; `accessModes` and `storageClassName` from the entry. Exists because a tenant cannot create it at run time (build tenants have no API egress and `tekton-bot` has no write RBAC) and a `volumeClaimTemplate` cannot persist. |
 | Developer RBAC | One `RoleBinding` per developer per tenant namespace to the read-only `tekton-developer` ClusterRole, plus one `ClusterRoleBinding` per unique developer to `tekton-namespace-lister`. |
 
 Cluster-scoped objects:
@@ -118,8 +125,9 @@ Cluster-scoped objects:
 The deploy tenant namespace additionally holds the operator-owned
 `home-terraform-plans` PVC and its cleanup CronJob: the terragrunt plan/apply
 handoff must sit next to the deploy runs, and a CronJob cannot mount a PVC from
-another namespace. These are platform maintenance objects, not tenant-supplied
-ones; build tenants never get them.
+another namespace. These are platform maintenance objects, distinct from the
+registry `persistentVolumeClaims[]` that a tenant declares; a build tenant gets
+its own registry PVCs but never the operator's plan PVC.
 
 ## Namespace contract
 
@@ -130,7 +138,8 @@ ones; build tenants never get them.
   - the `npm-npmrc` ConfigMap,
   - PaC-managed per-run git auth secrets,
   - tenant-supplied secrets (registry credentials, if any),
-  - tenant PipelineRuns, TaskRuns, pods and PVCs.
+  - tenant PipelineRuns, TaskRuns, pods and PVCs (per-run `volumeClaimTemplate` volumes and registry `persistentVolumeClaims[]`).
+- A registry PVC is shared by every run in the namespace. A `ReadWriteOnce` volume requires `concurrencyLimit: 1`; allow concurrent runs only with `ReadWriteMany` and per-run subdirectories, because a second writer to the same cache paths corrupts them.
 - A tenant namespace must never contain the operator's Docker Hub, GHCR, AWS or GitOps credentials. Secret mounts bypass RBAC, so any secret in the namespace is readable by that tenant's pipelines.
 - `build` tenants receive no deploy credentials. `deploy` tenants may receive the credentials their GitOps path needs.
 

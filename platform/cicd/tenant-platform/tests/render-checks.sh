@@ -108,6 +108,10 @@ expect_failure invalid-repo-name "${FIXTURES}/invalid-repo-name.yaml" "not a val
 expect_failure invalid-tier "${FIXTURES}/invalid-tier.yaml" "tier must be one of"
 expect_failure owner-too-long "${FIXTURES}/invalid-owner-too-long.yaml" "longer than 63 characters"
 expect_failure invalid-concurrency "${FIXTURES}/invalid-concurrency.yaml" "concurrencyLimit must be a positive integer"
+expect_failure invalid-pvc-missing-size "${FIXTURES}/invalid-pvc-missing-size.yaml" "size is required"
+expect_failure invalid-pvc-access-mode "${FIXTURES}/invalid-pvc-access-mode.yaml" "accessModes contains"
+expect_failure invalid-duplicate-pvc-name "${FIXTURES}/invalid-duplicate-pvc-name.yaml" "duplicate PVC name"
+expect_failure invalid-pvc-name "${FIXTURES}/invalid-pvc-name.yaml" "not a valid DNS subdomain"
 expect_failure multiple-tier "${FIXTURES}/invalid-multiple.yaml" "tier must be one of"
 expect_failure multiple-namespace "${FIXTURES}/invalid-multiple.yaml" "duplicate namespace"
 expect_failure multiple-repo-name "${FIXTURES}/invalid-multiple.yaml" "duplicate repo name"
@@ -225,18 +229,22 @@ eq() {
 
 BUILD_NS=stijnklomp-lave
 ORG_NS=stijnklomp-talos-linux-home-setup
+LOST_NS=lost-video-game
 ORG_REPOS="home-cluster,home-cluster-internal"
 
-# --- Namespace (two tenants: build + deploy) ---
-eq '[select(.kind == "Namespace")] | length' base.yaml 2 "base: two Namespaces"
-eq '[select(.kind == "Namespace")] | map(.metadata.name) | sort | join(",")' base.yaml "${BUILD_NS},${ORG_NS}" "base: namespace names"
+# --- Namespace (three tenants: build + deploy + private build) ---
+eq '[select(.kind == "Namespace")] | length' base.yaml 3 "base: three Namespaces"
+eq '[select(.kind == "Namespace")] | map(.metadata.name) | sort | join(",")' base.yaml "${LOST_NS},${BUILD_NS},${ORG_NS}" "base: namespace names"
 eq '[select(.kind == "Namespace" and .metadata.name == "stijnklomp-lave")] | .[0].metadata.labels["home.cluster/tenant"]' base.yaml stijnklomp-LAVE "base: build tenant label keeps the owner verbatim"
 eq '[select(.kind == "Namespace" and .metadata.name == "stijnklomp-talos-linux-home-setup")] | .[0].metadata.labels["home.cluster/tenant"]' base.yaml stijnklomp-talos-linux-home-setup "base: deploy tenant label is the org owner"
 eq '[select(.kind == "Namespace" and .metadata.name == "stijnklomp-lave")] | .[0].metadata.labels["home.cluster/tier"]' base.yaml build "base: build tier label"
 eq '[select(.kind == "Namespace" and .metadata.name == "stijnklomp-talos-linux-home-setup")] | .[0].metadata.labels["home.cluster/tier"]' base.yaml deploy "base: deploy tier label"
+eq '[select(.kind == "Namespace" and .metadata.name == "lost-video-game")] | .[0].metadata.labels["home.cluster/tenant"]' base.yaml lost-video-game "base: private build tenant label"
+eq '[select(.kind == "Namespace" and .metadata.name == "lost-video-game")] | .[0].metadata.labels["home.cluster/tier"]' base.yaml build "base: private build tier label"
 eq '[select(.kind == "Namespace" and .metadata.name == "stijnklomp-lave")] | .[0].metadata.labels["home.cluster/managed"]' base.yaml true "base: build managed label for the pruner"
 eq '[select(.kind == "Namespace" and .metadata.name == "stijnklomp-talos-linux-home-setup")] | .[0].metadata.labels["home.cluster/managed"]' base.yaml true "base: deploy managed label for the pruner"
-for ns in "${BUILD_NS}" "${ORG_NS}"; do
+eq '[select(.kind == "Namespace" and .metadata.name == "lost-video-game")] | .[0].metadata.labels["home.cluster/managed"]' base.yaml true "base: private build managed label for the pruner"
+for ns in "${BUILD_NS}" "${ORG_NS}" "${LOST_NS}"; do
   for label in enforce audit warn; do
     eq "[select(.kind == \"Namespace\" and .metadata.name == \"${ns}\")] | .[0].metadata.labels[\"pod-security.kubernetes.io/${label}\"]" base.yaml restricted "base: ${ns} PSA ${label}"
   done
@@ -244,8 +252,8 @@ for ns in "${BUILD_NS}" "${ORG_NS}"; do
 done
 
 # --- ResourceQuota ---
-eq '[select(.kind == "ResourceQuota")] | length' base.yaml 2 "base: two ResourceQuotas"
-eq '[select(.kind == "ResourceQuota")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${BUILD_NS},${ORG_NS}" "base: quota namespaces"
+eq '[select(.kind == "ResourceQuota")] | length' base.yaml 3 "base: three ResourceQuotas"
+eq '[select(.kind == "ResourceQuota")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${LOST_NS},${BUILD_NS},${ORG_NS}" "base: quota namespaces"
 for pair in \
   'requests.cpu|4' 'limits.cpu|8' \
   'requests.memory|8Gi' 'limits.memory|16Gi' \
@@ -256,6 +264,8 @@ do
   want=${pair##*|}
   eq "[select(.kind == \"ResourceQuota\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.hard[\"${key}\"]" base.yaml "$want" "base: build quota ${key}=${want}"
 done
+eq "[select(.kind == \"ResourceQuota\" and .metadata.namespace == \"${LOST_NS}\")] | .[0].spec.hard.persistentvolumeclaims" base.yaml 12 "base: private build quota persistentvolumeclaims override=12"
+eq "[select(.kind == \"ResourceQuota\" and .metadata.namespace == \"${LOST_NS}\")] | .[0].spec.hard[\"requests.storage\"]" base.yaml 70Gi "base: private build quota requests.storage override=70Gi"
 for pair in \
   'requests.cpu|8' 'limits.cpu|16' \
   'requests.memory|16Gi' 'limits.memory|32Gi' \
@@ -268,7 +278,7 @@ do
 done
 
 # --- LimitRange ---
-eq '[select(.kind == "LimitRange")] | length' base.yaml 2 "base: two LimitRanges"
+eq '[select(.kind == "LimitRange")] | length' base.yaml 3 "base: three LimitRanges"
 eq "[select(.kind == \"LimitRange\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.limits[0].type" base.yaml Container "base: build LimitRange type"
 eq "[select(.kind == \"LimitRange\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.limits[0].default.cpu" base.yaml 2 "base: build LimitRange default cpu"
 eq "[select(.kind == \"LimitRange\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.limits[0].default.memory" base.yaml 2Gi "base: build LimitRange default memory"
@@ -284,8 +294,8 @@ eq "[select(.kind == \"LimitRange\" and .metadata.namespace == \"${ORG_NS}\")] |
 eq "[select(.kind == \"LimitRange\" and .metadata.namespace == \"${ORG_NS}\")] | .[0].spec.limits[0].defaultRequest[\"ephemeral-storage\"]" base.yaml 1Gi "base: deploy LimitRange defaultRequest ephemeral-storage"
 
 # --- CiliumNetworkPolicy (build tier) ---
-eq '[select(.kind == "CiliumNetworkPolicy")] | length' base.yaml 2 "base: two CiliumNetworkPolicies"
-eq '[select(.kind == "CiliumNetworkPolicy")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${BUILD_NS},${ORG_NS}" "base: CNP namespaces"
+eq '[select(.kind == "CiliumNetworkPolicy")] | length' base.yaml 3 "base: three CiliumNetworkPolicies"
+eq '[select(.kind == "CiliumNetworkPolicy")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${LOST_NS},${BUILD_NS},${ORG_NS}" "base: CNP namespaces"
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].metadata.name" base.yaml tenant-sandbox "base: build CNP name"
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.ingress | length" base.yaml 1 "base: build CNP ingress rules"
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.ingress[0].fromEntities | join(\",\")" base.yaml host "base: build CNP ingress only from host"
@@ -299,6 +309,8 @@ eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUIL
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.egress[2].toEntities | join(\",\")" base.yaml world "base: build CNP world egress"
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.egress | any_c(.toEntities != null and .toEntities[0] == \"kube-apiserver\")" base.yaml false "base: build CNP excludes kube-apiserver"
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${BUILD_NS}\")] | .[0].spec.egressDeny | map(.toCIDR[]) | join(\",\")" base.yaml "192.168.0.0/16,172.16.0.0/12,169.254.0.0/16" "base: build CNP denies RFC1918 and link-local"
+eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${LOST_NS}\")] | .[0].spec.egress | length" base.yaml 3 "base: private build CNP three egress allows"
+eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${LOST_NS}\")] | .[0].spec.egress | any_c(.toEntities != null and .toEntities[0] == \"kube-apiserver\")" base.yaml false "base: private build CNP excludes kube-apiserver"
 
 # --- CiliumNetworkPolicy (deploy tier) ---
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${ORG_NS}\")] | .[0].metadata.name" base.yaml tenant-sandbox "base: deploy CNP name"
@@ -310,18 +322,19 @@ eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${ORG_
 eq "[select(.kind == \"CiliumNetworkPolicy\" and .metadata.namespace == \"${ORG_NS}\")] | .[0].spec.egressDeny | map(.toCIDR[]) | join(\",\")" base.yaml "192.168.0.0/16,172.16.0.0/12,169.254.0.0/16" "base: deploy CNP denies RFC1918 and link-local"
 
 # --- ServiceAccount / ConfigMap ---
-eq '[select(.kind == "ServiceAccount" and .metadata.name == "tekton-bot")] | length' base.yaml 2 "base: one tekton-bot SA per tenant"
-eq '[select(.kind == "ServiceAccount" and .metadata.name == "tekton-bot")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${BUILD_NS},${ORG_NS}" "base: SA namespaces"
+eq '[select(.kind == "ServiceAccount" and .metadata.name == "tekton-bot")] | length' base.yaml 3 "base: one tekton-bot SA per tenant"
+eq '[select(.kind == "ServiceAccount" and .metadata.name == "tekton-bot")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${LOST_NS},${BUILD_NS},${ORG_NS}" "base: SA namespaces"
 eq '[select(.kind == "ServiceAccount" and .metadata.name == "tekton-bot")] | map(.automountServiceAccountToken) | unique | join(",")' base.yaml false "base: no SA automounts a token"
-eq '[select(.kind == "ConfigMap" and .metadata.name == "npm-npmrc")] | length' base.yaml 2 "base: one npm-npmrc ConfigMap per tenant"
-eq '[select(.kind == "ConfigMap" and .metadata.name == "npm-npmrc")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${BUILD_NS},${ORG_NS}" "base: npm-npmrc namespaces"
+eq '[select(.kind == "ConfigMap" and .metadata.name == "npm-npmrc")] | length' base.yaml 3 "base: one npm-npmrc ConfigMap per tenant"
+eq '[select(.kind == "ConfigMap" and .metadata.name == "npm-npmrc")] | map(.metadata.namespace) | sort | join(",")' base.yaml "${LOST_NS},${BUILD_NS},${ORG_NS}" "base: npm-npmrc namespaces"
 eq '[select(.kind == "ConfigMap" and .metadata.name == "npm-npmrc")] | map(.data[".npmrc"] | contains("registry=http://verdaccio.verdaccio.svc.cluster.local:4873/")) | unique | join(",")' base.yaml true "base: npmrc registry line"
 eq '[select(.kind == "ConfigMap" and .metadata.name == "npm-npmrc")] | map(.data[".npmrc"] | contains("# Cache-only private registry (cicd-verdaccio) proxying registry.npmjs.org.")) | unique | join(",")' base.yaml true "base: npmrc keeps the live comment"
 
 # --- Repository ---
-eq '[select(.kind == "Repository")] | length' base.yaml 3 "base: 3 Repository CRs"
+eq '[select(.kind == "Repository")] | length' base.yaml 4 "base: 4 Repository CRs"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-lave")] | length' base.yaml 1 "base: build tenant keeps its Repository"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-talos-linux-home-setup")] | length' base.yaml 2 "base: deploy tenant has 2 Repositories"
+eq '[select(.kind == "Repository" and .metadata.namespace == "lost-video-game")] | length' base.yaml 1 "base: private build tenant has 1 Repository"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-talos-linux-home-setup")] | map(.metadata.name) | sort | join(",")' base.yaml "${ORG_REPOS}" "base: deploy Repository names"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-talos-linux-home-setup")] | map(.spec.url) | unique | length' base.yaml 2 "base: deploy Repository URLs are unique"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-talos-linux-home-setup")] | map(select(.spec.url | test("^https://github.com/stijnklomp-talos-linux-home-setup/"))) | length' base.yaml 2 "base: every deploy Repository URL has the org owner"
@@ -333,6 +346,17 @@ eq '[select(.kind == "Repository" and .metadata.name == "home-cluster")] | .[0].
 eq '[select(.kind == "Repository" and .metadata.name == "home-cluster")] | .[0].spec.url' base.yaml https://github.com/stijnklomp-talos-linux-home-setup/home-cluster "base: deploy Repository URL"
 eq '[select(.kind == "Repository" and .metadata.name == "home-cluster")] | .[0].spec.concurrency_limit' base.yaml 2 "base: deploy Repository concurrency_limit"
 eq '[select(.kind == "Repository" and .metadata.name == "home-cluster")] | .[0].spec.settings.pipelinerun_provenance' base.yaml source "base: deploy Repository source provenance"
+eq '[select(.kind == "Repository" and .metadata.name == "lost-video-game")] | .[0].metadata.namespace' base.yaml lost-video-game "base: private build Repository namespace is the run namespace"
+eq '[select(.kind == "Repository" and .metadata.name == "lost-video-game")] | .[0].spec.url' base.yaml https://github.com/lost-video-game/lost-video-game "base: private build Repository URL"
+eq '[select(.kind == "Repository" and .metadata.name == "lost-video-game")] | .[0].spec.concurrency_limit' base.yaml 1 "base: private build Repository concurrency_limit allows one cache writer"
+eq '[select(.kind == "Repository" and .metadata.name == "lost-video-game")] | .[0].spec.settings.pipelinerun_provenance' base.yaml source "base: private build Repository source provenance"
+
+# --- PersistentVolumeClaim (chart-managed cache) ---
+eq '[select(.kind == "PersistentVolumeClaim")] | length' base.yaml 1 "base: one registry-managed PVC"
+eq '[select(.kind == "PersistentVolumeClaim" and .metadata.name == "lost-video-game-ci-cache")] | .[0].metadata.namespace' base.yaml lost-video-game "base: cache PVC namespace"
+eq '[select(.kind == "PersistentVolumeClaim" and .metadata.name == "lost-video-game-ci-cache")] | .[0].spec.accessModes | join(",")' base.yaml ReadWriteOnce "base: cache PVC is ReadWriteOnce"
+eq '[select(.kind == "PersistentVolumeClaim" and .metadata.name == "lost-video-game-ci-cache")] | .[0].spec.storageClassName' base.yaml longhorn "base: cache PVC storage class"
+eq '[select(.kind == "PersistentVolumeClaim" and .metadata.name == "lost-video-game-ci-cache")] | .[0].spec.resources.requests.storage' base.yaml 50Gi "base: cache PVC size"
 
 # --- Repository admission gate (ValidatingAdmissionPolicy) ---
 eq '[select(.kind == "ValidatingAdmissionPolicy")] | length' base.yaml 1 "base: one ValidatingAdmissionPolicy"
@@ -385,13 +409,15 @@ eq '[select(.kind == "ClusterRole" and .metadata.name == "tenant-platform-pruner
 eq '[select(.kind == "ClusterRole" and .metadata.name == "tenant-platform-pruner")] | .[0].rules | map(.resources | join(",")) | sort | join(";")' base.yaml "clusterrolebindings;namespaces" "base: pruner resources are namespaces+CRBs only"
 eq '[select(.kind == "ClusterRoleBinding" and .metadata.name == "tenant-platform-pruner")] | .[0].subjects[0].namespace' base.yaml tekton-pipelines "base: pruner CRB subject namespace"
 eq '[select(.kind == "ServiceAccount" and .metadata.name == "tenant-platform-pruner")] | .[0].metadata.namespace' base.yaml tekton-pipelines "base: pruner SA namespace"
-eq '[select(.kind == "Job")] | .[0].spec.template.spec.containers[0].env | map(select(.name == "KEEP_NAMESPACES")) | .[0].value' base.yaml "stijnklomp-lave,stijnklomp-talos-linux-home-setup" "base: pruner keeps both registry namespaces"
+eq '[select(.kind == "Job")] | .[0].spec.template.spec.containers[0].env | map(select(.name == "ALLOW_EMPTY_REGISTRY")) | .[0].value' base.yaml false "base: pruner receives ALLOW_EMPTY_REGISTRY"
+eq '[select(.kind == "Job")] | .[0].spec.template.spec.containers[0].env | map(select(.name == "KEEP_NAMESPACES")) | .[0].value' base.yaml "stijnklomp-lave,stijnklomp-talos-linux-home-setup,lost-video-game" "base: pruner keeps every registry namespace"
 eq '[select(.kind == "Job")] | .[0].spec.template.spec.containers[0].env | map(select(.name == "KEEP_DEVELOPERS")) | .[0].value' base.yaml stijnklomp1@hotmail.com "base: pruner keeps the deduped developer set"
 eq '[select(.kind == "Secret")] | length' base.yaml 0 "base: no Secrets"
 
 # --- Empty registry: removals are valid, only the pruner remains ---
 eq '[select(.kind == "Namespace")] | length' empty.yaml 0 "empty: no tenant Namespace"
 eq '[select(.kind == "Repository")] | length' empty.yaml 0 "empty: no Repository CR"
+eq '[select(.kind == "PersistentVolumeClaim")] | length' empty.yaml 0 "empty: no PersistentVolumeClaim"
 eq '[select(.kind == "Job")] | length' empty.yaml 1 "empty: pruner Job still renders"
 eq '[select(.kind == "ValidatingAdmissionPolicy")] | length' empty.yaml 1 "empty: admission gate still renders"
 eq '[select(.kind == "RoleBinding")] | length' empty.yaml 0 "empty: no developer RoleBindings"
@@ -419,6 +445,11 @@ eq '[select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "acme-depl
 eq '[select(.kind == "Repository")] | length' multi.yaml 3 "multi: one Repository per repo"
 eq '[select(.kind == "Repository" and .metadata.name == "infra")] | .[0].spec.concurrency_limit' multi.yaml 3 "multi: tenant concurrencyLimit applies to each repo"
 eq '[select(.kind == "Repository" and .metadata.name == "widgets")] | .[0].spec.concurrency_limit' multi.yaml 2 "multi: default concurrencyLimit is 2"
+eq '[select(.kind == "PersistentVolumeClaim")] | length' multi.yaml 1 "multi: one registry-managed PVC"
+eq '[select(.kind == "PersistentVolumeClaim")] | .[0].metadata.name' multi.yaml shared-cache "multi: PVC name from the registry"
+eq '[select(.kind == "PersistentVolumeClaim")] | .[0].metadata.namespace' multi.yaml acme-build "multi: PVC lands in its tenant namespace"
+eq '[select(.kind == "PersistentVolumeClaim")] | .[0].spec.accessModes | join(",")' multi.yaml ReadWriteMany "multi: PVC accessModes from the registry"
+eq '[select(.kind == "PersistentVolumeClaim")] | .[0].spec.resources.requests.storage' multi.yaml 5Gi "multi: PVC size from the registry"
 eq '[select(.kind == "RoleBinding")] | length' multi.yaml 3 "multi: one RoleBinding per developer per tenant"
 eq '[select(.kind == "RoleBinding" and .metadata.name == "tekton-developer-dev-example-com")] | length' multi.yaml 2 "multi: same developer bound in both tenants"
 eq '[select(.kind == "ClusterRoleBinding")] | map(select(.metadata.name | test("^tekton-namespace-lister-"))) | length' multi.yaml 2 "multi: namespace-lister CRBs are deduped"
@@ -450,10 +481,12 @@ eq() {
     fail=1
   fi
 }
-eq '[select(.kind == "Namespace")] | length' helmfile-template.yaml 2 "helmfile: renders both registry namespaces"
-eq '[select(.kind == "Repository")] | length' helmfile-template.yaml 3 "helmfile: renders one Repository per registry repo"
+eq '[select(.kind == "Namespace")] | length' helmfile-template.yaml 3 "helmfile: renders every registry namespace"
+eq '[select(.kind == "Repository")] | length' helmfile-template.yaml 4 "helmfile: renders one Repository per registry repo"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-lave")] | length' helmfile-template.yaml 1 "helmfile: build Repository in the build namespace"
 eq '[select(.kind == "Repository" and .metadata.namespace == "stijnklomp-talos-linux-home-setup")] | length' helmfile-template.yaml 2 "helmfile: org Repositories in the deploy namespace"
+eq '[select(.kind == "Repository" and .metadata.namespace == "lost-video-game")] | length' helmfile-template.yaml 1 "helmfile: private build Repository in the private namespace"
+eq '[select(.kind == "PersistentVolumeClaim" and .metadata.namespace == "lost-video-game")] | .[0].metadata.name' helmfile-template.yaml lost-video-game-ci-cache "helmfile: cache PVC in the private build namespace"
 exit "$fail"
 EOS
 

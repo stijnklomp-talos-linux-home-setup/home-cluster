@@ -2,9 +2,9 @@
 
 One registry entry creates one PaC tenant: a namespace with `restricted` Pod
 Security, a quota and LimitRange, a Cilium egress sandbox, the `tekton-bot`
-service account, the `npm-npmrc` ConfigMap and one `Repository` CR per
-repository. PipelineRuns run **in the tenant namespace**, not in
-`tekton-pipelines`.
+service account, the `npm-npmrc` ConfigMap, one `Repository` CR per repository
+and any registry-declared persistent volume claims. PipelineRuns run **in the
+tenant namespace**, not in `tekton-pipelines`.
 
 The specification is `developer/docs/cicd/pipelines/tenancy/spec.md`; the decisions this
 component implements are in `developer/docs/architecture-decision-log/home/pac-tenancy-adr.md`
@@ -39,6 +39,11 @@ tenants:
       - name: <dns-subdomain>      # unique per namespace; Repository CR name
         url: <https://github.com/owner/repo>
     concurrencyLimit: 2            # optional, default 2
+    persistentVolumeClaims:        # optional; chart-managed PVCs in the namespace
+      - name: <dns-subdomain>      # unique per namespace; the PipelineRun mounts it by name
+        size: 20Gi                 # required
+        accessModes: [ReadWriteOnce]   # optional; default [ReadWriteOnce]
+        storageClassName: longhorn     # optional; cluster default when omitted
 ```
 
 `namespace` is never derived from `owner` at runtime. Uppercase GitHub logins
@@ -48,8 +53,9 @@ The chart fails the render with every problem at once for: duplicate owner
 (case-insensitive), duplicate namespace, a namespace that is not a DNS-1123
 label, duplicate repo name or URL within a namespace, a repo name that is not a
 DNS subdomain, a tier other than `build`/`deploy`, a non-positive
-`concurrencyLimit`, an owner longer than 63 characters (label-value limit) and
-developer emails that collide after slugging.
+`concurrencyLimit`, an owner longer than 63 characters (label-value limit),
+developer emails that collide after slugging, and PVCs with a missing `size`,
+an invalid name or access mode, or a duplicate name within a namespace.
 
 Per-tenant `quota` and `limitRange` maps override the tier defaults from
 `charts/tenant-platform/values.yaml`.
@@ -121,6 +127,49 @@ kubectl -n stijnklomp-talos-linux-home-setup create secret generic cloud-creds \
 The plan PVC is per-deploy-tenant now. The old `tekton-pipelines` PVC was
 deleted during cutover; plan files are ephemeral handoffs and were not copied.
 Only one plan+apply pair runs at a time per deploy tenant (RWO volume).
+
+### Persistent volume claims
+
+`persistentVolumeClaims[]` renders a PVC into the tenant namespace. It exists for
+data that must survive PipelineRuns (a build cache, a seeded checkout). A
+`volumeClaimTemplate` cannot do that: it creates a fresh volume per run.
+
+The tenant cannot create the PVC itself at run time. Build tenants have no
+Kubernetes API egress, and `tekton-bot` has no write RBAC, so a pre-created PVC
+from the registry is the supported path. A PipelineRun mounts it by name:
+
+```yaml
+workspaces:
+  - name: cache
+    persistentVolumeClaim:
+      claimName: lost-video-game-ci-cache
+```
+
+A registry PVC is shared by **every** run in the tenant namespace, so the volume
+and the repository concurrency must agree:
+
+- `ReadWriteOnce` + `concurrencyLimit: 1` — a second concurrent run blocks at
+  volume attach. Use this for a Cargo target directory, `just` state or unpacked
+  native libraries: they are not safe for concurrent writers, and Longhorn's
+  block volumes are faster than its NFS-backed RWX for many small files.
+- `ReadWriteMany` + `concurrencyLimit: 2+` — only if each run writes a distinct
+  subdirectory (for example keyed by revision). Do not let two runs write the
+  same Cargo target directory just because the mount succeeds.
+
+The live example is the private `lost-video-game` build tenant:
+`lost-video-game-ci-cache`, 50Gi `ReadWriteOnce` on `longhorn`, with
+`concurrencyLimit: 1`. The build tier allows only 40Gi and 4 PVCs, so that
+tenant overrides its own quota to `requests.storage: 70Gi` and
+`persistentvolumeclaims: 12`. A run's own `volumeClaimTemplate` also consumes a
+PVC slot and storage, and Tekton does not delete those PVCs after a run, so keep
+the quota above the sum of the persistent claims and clean up stale run volumes
+periodically.
+
+Deletion is destructive. Removing the PVC entry deletes the PVC on the next Helm
+upgrade, and the pruner deletes it with the namespace; Longhorn's default
+`Delete` reclaim policy then removes the volume. Treat the data as a cache.
+Tasks also need `fsGroup: 65532` on the PipelineRun `podTemplate` (see the usage
+examples) so the restricted UID can write.
 
 ### Cutover and rollback
 
@@ -225,7 +274,8 @@ Repository CR and no PipelineRun.
 
 | This chart | PaC / Kubernetes / other repo |
 |---|---|
-| `Namespace` + labels + PSA | PipelineRuns, TaskRuns, pods and PVCs in the namespace |
+| `Namespace` + labels + PSA | PipelineRuns, TaskRuns, pods and per-run PVCs (`volumeClaimTemplate`) |
+| Registry `persistentVolumeClaims[]` (persistent PVCs) | The PipelineRun workspace that mounts them |
 | `ResourceQuota`, `LimitRange` | Per-run git auth Secret created by PaC |
 | `CiliumNetworkPolicy` `tenant-sandbox` | Namespace's auto-created `default` SA and `kube-root-ca.crt` ConfigMap |
 | `ServiceAccount` `tekton-bot` (no token automount, no RoleBinding) | `tekton-developer` / `tekton-namespace-lister` ClusterRoles (SSO/RBAC repo, ticket #6) |
@@ -448,6 +498,7 @@ Nothing is installed on the host and no cluster access is used.
 | `ServiceAccount` | `tekton-bot` | tenant |
 | `ConfigMap` | `npm-npmrc` | tenant |
 | `Repository` | registry `repos[].name` | tenant |
+| `PersistentVolumeClaim` | registry `persistentVolumeClaims[].name` | tenant (only if declared) |
 | `RoleBinding` | `tekton-developer-<email-slug>` | tenant (only if developers) |
 | `ClusterRoleBinding` | `tekton-namespace-lister-<email-slug>` | cluster (deduped) |
 | `ServiceAccount` / `ClusterRole` / `ClusterRoleBinding` | `tenant-platform-pruner` | `tekton-pipelines` / cluster |

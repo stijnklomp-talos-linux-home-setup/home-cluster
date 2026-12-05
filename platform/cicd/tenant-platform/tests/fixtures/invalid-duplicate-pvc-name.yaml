@@ -1,0 +1,12 @@
+tenants:
+  - owner: acme
+    namespace: acme
+    tier: build
+    repos:
+      - name: widgets
+        url: https://github.com/acme/widgets
+    persistentVolumeClaims:
+      - name: cache
+        size: 10Gi
+      - name: cache
+        size: 20Gi

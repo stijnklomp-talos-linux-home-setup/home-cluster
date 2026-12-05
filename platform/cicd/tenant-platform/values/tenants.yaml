@@ -15,6 +15,11 @@
 #         - name: <dns-subdomain>    # unique per namespace
 #           url: <https://github.com/owner/repo>
 #       concurrencyLimit: 2          # optional, default 2
+#       persistentVolumeClaims:      # optional; chart-managed PVCs in the tenant namespace
+#         - name: <dns-subdomain>    # unique per namespace
+#           size: 20Gi               # required
+#           accessModes: [ReadWriteOnce]   # optional; default [ReadWriteOnce]
+#           storageClassName: longhorn     # optional; cluster default when omitted
 #
 # Adding a tenant: add the entry, install the public GitHub App on the owner,
 # then `helmfile -l stage=tenancy apply`. PaC auto-configure is disabled, so an
@@ -58,10 +63,30 @@ tenants:
 
   # Private game-project org. Build tier: tenant-supplied registry credentials
   # only, no operator deploy secrets or Kubernetes API egress.
+  #
+  # concurrencyLimit is 1 because the CI cache PVC below is ReadWriteOnce: a
+  # second concurrent run would block on volume attach. The volume holds the
+  # Cargo target directory, `just` and the unpacked native/Steam Audio
+  # libraries, which concurrent writers would corrupt. To allow parallel runs,
+  # switch accessModes to [ReadWriteMany] and give each run its own subdirectory
+  # (Longhorn RWX is NFS-backed and slower for a Cargo target directory).
   - owner: lost-video-game
     namespace: lost-video-game
     tier: build
     repos:
       - name: lost-video-game
         url: https://github.com/lost-video-game/lost-video-game
-    concurrencyLimit: 2
+    concurrencyLimit: 1
+    # The 50Gi cache exceeds the build tier's 40Gi storage quota, so this tenant
+    # raises only its own `requests.storage` to 70Gi (50Gi cache plus room for
+    # run workspaces). It also raises the PVC count from 4 to 12: Tekton does not
+    # delete `volumeClaimTemplate` PVCs after a run, so they accumulate until the
+    # quota would otherwise block the cache.
+    quota:
+      persistentvolumeclaims: 12
+      requests.storage: 70Gi
+    persistentVolumeClaims:
+      - name: lost-video-game-ci-cache
+        size: 50Gi
+        accessModes: [ReadWriteOnce]
+        storageClassName: longhorn
