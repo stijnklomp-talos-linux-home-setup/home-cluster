@@ -55,3 +55,13 @@ tenants:
       - name: home-cluster-internal
         url: https://github.com/stijnklomp-talos-linux-home-setup/home-cluster-internal
     concurrencyLimit: 2
+
+  # Private game-project org. Build tier: tenant-supplied registry credentials
+  # only, no operator deploy secrets or Kubernetes API egress.
+  - owner: lost-video-game
+    namespace: lost-video-game
+    tier: build
+    repos:
+      - name: lost-video-game
+        url: https://github.com/lost-video-game/lost-video-game
+    concurrencyLimit: 2
