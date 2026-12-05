@@ -118,6 +118,6 @@ are removed with `tenant-platform` (or the pruner).
 The public hostname is `pipelines-as-code.settleman.uk`; TLS terminates at
 Cloudflare's edge and the tunnel forwards to the Istio Gateway listener
 `https-pac`. The old gosmee relay (`hook.pipelinesascode.com`) and the
-`pipelines-as-code.<lb-ip>.sslip.io` host are retired. The full cutover
+`pipelines-as-code.<lb-ip>` host are retired. The full cutover
 sequence is in
 `developer/docs/operations/cloudflare-domain-cutover.md`.

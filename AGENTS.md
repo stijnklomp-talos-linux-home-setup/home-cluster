@@ -68,7 +68,7 @@ configs and the cluster CA are Terraform-managed).
 - Talos machine configs + cluster secrets are Terraform-managed (`platform/infra/terraform-home-talos`). The plaintext `controlplane.yaml`, `worker.yaml` and `secrets.yaml` were removed from `home-cluster-1-config/` on 2026-11-03.
 - The cluster CA exists **only** in that unit's S3 Terraform state. Back the state up; there is no other copy.
 - GitOps generates `dev` and `staging` only. The `*-prod` Applications were removed because every current declaration is single-environment.
-- The public edge is `*.settleman.uk` via the outbound-only Cloudflare Tunnel (`platform/cluster/home-cloudflare-tunnel`). Public certificates come from the Let's Encrypt `cloudflare-issuer`; the old `*.sslip.io` hostnames are retired. The `*.settleman.uk` origin certs are also valid for LAN split-horizon access.
+- The public edge is `*.settleman.uk` via the outbound-only Cloudflare Tunnel (`platform/cluster/home-cloudflare-tunnel`). Public certificates come from the Let's Encrypt `cloudflare-issuer`; the old LAN hostnames are retired. The `*.settleman.uk` origin certs are also valid for LAN split-horizon access.
 - `home-cluster-internal` is the private companion: sensitive runbooks, ADRs, user management, SSO/RBAC. Link to it; never copy its content here.
 
 ## Boundaries

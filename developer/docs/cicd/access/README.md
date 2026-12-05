@@ -79,8 +79,8 @@ internet access. The cluster nodes can use either path: both the public edge
 certificate and the origin certificate chain to public roots, so the
 Concierge's JWKS fetch validates in both cases.
 
-The old `*.sslip.io` hostnames are retired. Update bookmarks, ArgoCD CLI
-contexts and the Pinniped kubeconfig.
+The old LAN hostnames are retired. Update bookmarks, ArgoCD CLI contexts and
+the Pinniped kubeconfig.
 
 First time here (or after an internal CA rotation)? See
 [Trusting the cluster certificate](ca-trust.md).
