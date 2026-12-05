@@ -25,7 +25,7 @@ spec:
     - name: repo-name
       value: "{{ repo_name }}"
     - name: branch-name
-      value: "{{ branch_name }}"
+      value: "{{ source_branch }}"
     - name: terragrunt-dir
       value: "envs/prod"
   workspaces:

@@ -11,8 +11,8 @@
 - Additional PaC annotations: `pipelinesascode.tekton.dev/on-comment`,
   `/retest`/`/ok-to-test` comments (PaC docs).
 - Use dynamic params in `.tekton/pipelinerun.yaml`: `{{ repo_url }}`,
-  `{{ revision }}`, `{{ repo_name }}`, `{{ branch_name }}`,
-  `{{ git_auth_secret }}`.
+  `{{ revision }}`, `{{ repo_name }}`, `{{ source_branch }}`,
+  `{{ target_branch }}`, `{{ git_auth_secret }}`.
 - Workspaces: always request `storageClassName: longhorn` for PVC-backed
   workspaces (see usage examples). Use `emptyDir` when the workspace does not
   need to survive the run.
