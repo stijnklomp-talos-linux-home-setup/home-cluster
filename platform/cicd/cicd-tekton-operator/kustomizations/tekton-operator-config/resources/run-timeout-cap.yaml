@@ -1,0 +1,67 @@
+# Cluster-wide ceiling for Tekton run time.
+#
+# `default-timeout-minutes: 180` in TektonConfig (config-defaults) covers every
+# PipelineRun/TaskRun that does not set a timeout, but Tekton lets a run author
+# set its own `spec.timeouts.pipeline` (PipelineRun) or `spec.timeout` (TaskRun)
+# to anything, including 0, which Tekton treats as "never time out"
+# (config.NoTimeoutDuration). This ValidatingAdmissionPolicy closes that hole:
+# an explicit timeout must be greater than 0 and at most 3h, so no run can
+# outlive the cap.
+#
+# - Both served versions are matched (`v1` + `v1beta1`). v1beta1 is still served
+#   by the Tekton CRDs and carries the deprecated `spec.timeout` *in addition
+#   to* `spec.timeouts`; conversion makes `spec.timeout` win wholesale when set
+#   (v1beta1 PipelineRun.ConvertTo replaces Timeouts with Pipeline=Timeout), so
+#   BOTH fields are validated. Checking only one would leave a bypass.
+# - `failurePolicy: Fail` + `validationActions: [Deny]`: a broken policy blocks
+#   Tekton run creation instead of silently allowing unbounded runs.
+# - Applies to every namespace with no exemption, including `tekton-pipelines`.
+# - TaskRuns are covered too: a PipelineRun's own cap bounds its children, but a
+#   standalone TaskRun (dashboard/tkn) would otherwise be able to opt out.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tekton-run-timeout-cap
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - tekton.dev
+        apiVersions:
+          - v1
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pipelineruns
+          - taskruns
+        scope: Namespaced
+  variables:
+    - name: pipelineTimeout
+      expression: "has(object.spec.timeouts) && has(object.spec.timeouts.pipeline) ? object.spec.timeouts.pipeline : ''"
+    - name: legacyTimeout
+      expression: "has(object.spec.timeout) ? object.spec.timeout : ''"
+  validations:
+    - expression: >-
+        (variables.pipelineTimeout == '' ||
+        (duration(variables.pipelineTimeout) > duration('0s') &&
+        duration(variables.pipelineTimeout) <= duration('3h'))) &&
+        (variables.legacyTimeout == '' ||
+        (duration(variables.legacyTimeout) > duration('0s') &&
+        duration(variables.legacyTimeout) <= duration('3h')))
+      messageExpression: >-
+        'Tekton run timeout must be greater than 0s and at most 3h (spec.timeouts.pipeline=' +
+        (variables.pipelineTimeout == '' ? 'unset' : '"' + variables.pipelineTimeout + '"') +
+        ', spec.timeout=' + (variables.legacyTimeout == '' ? 'unset' : '"' + variables.legacyTimeout + '"') +
+        '). The 3h cap is cluster-wide and cannot be raised per run.'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tekton-run-timeout-cap
+spec:
+  policyName: tekton-run-timeout-cap
+  validationActions:
+    - Deny

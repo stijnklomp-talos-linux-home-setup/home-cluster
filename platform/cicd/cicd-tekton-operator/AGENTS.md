@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-10-24 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-06 -->
 
 # AGENTS.md (cicd-tekton-operator)
 
@@ -25,12 +25,14 @@ Full command table lives in the Setup section; offline validation: `helm templat
 | File | Notes |
 |------|-------|
 | `charts/upstream/tekton-operator-0.81.1.tgz` | vendored from GitHub release (not a Helm repo) |
-| `kustomizations/tekton-operator-config/resources/config.yaml` | TektonConfig: profile basic, pruner (hourly, 24h), cluster-resolver allow-list `tekton-pipelines` (shared Tasks), CI-node default pod template with `fsGroup: 65532`/`fsGroupChangePolicy: OnRootMismatch`, `set-security-context: true` (restricted tenant namespaces), `coschedule: disabled` (multi-PVC terragrunt pipelines), operators/webhooks on the worker pool, `result.disabled` |
+| `kustomizations/tekton-operator-config/resources/config.yaml` | TektonConfig: profile basic, pruner (hourly, 24h), cluster-resolver allow-list `tekton-pipelines` (shared Tasks), `default-timeout-minutes: 180` (3h default for every run), CI-node default pod template with `fsGroup: 65532`/`fsGroupChangePolicy: OnRootMismatch`, `set-security-context: true` (restricted tenant namespaces), `coschedule: disabled` (multi-PVC terragrunt pipelines), operators/webhooks on the worker pool, `result.disabled` |
+| `kustomizations/tekton-operator-config/resources/run-timeout-cap.yaml` | cluster-wide `ValidatingAdmissionPolicy` + binding `tekton-run-timeout-cap`: rejects PipelineRun/TaskRun timeouts >3h and `0` (Tekton's "never time out"); matches `tekton.dev/v1` and served `v1beta1`, every namespace, no exemption |
 | `kustomizations/upstream/tekton-dashboard-0.72.0.yaml` | upstream **write-mode** (`release-full.yaml`) dashboard manifest, vendored (refresh via documented curl in README) |
 | `kustomizations/tekton-dashboard/` | dashboard overlay: **strips ALL SA RBAC** (7 ClusterRoleBindings + 3 ClusterRoles — per-user impersonation instead), worker-pool nodeSelector, **no `--namespaces` pin** (`--namespaces=`; impersonation + RBAC decides which namespaces/resources are visible), `--logout-url` to oauth2-proxy |
 
 ## Conventions & rules
 
+- **Every Tekton run is capped at 3h and the cap is not per-run overridable.** `default-timeout-minutes: 180` bounds runs that set no timeout; `tekton-run-timeout-cap` denies `spec.timeouts.pipeline` (v1) / `spec.timeout` (v1beta1, TaskRun) >3h or `0`. A run may still ask for a *shorter* timeout. Do not add a namespace exemption, do not raise the default above 180 without changing the policy, and keep `v1beta1` in the match: the Tekton CRDs still serve it and its deprecated `spec.timeout` is a separate field.
 - cluster-resolver `allowed-namespaces` is `tekton-pipelines` only. Tenant PipelineRuns run in their own namespaces but resolve shared Tasks from `tekton-pipelines`; the allow-list constrains the resolved object's namespace, not the run namespace.
 - `set-security-context: true` is required for tenant namespaces: Tekton-injected init/sidecar containers otherwise have no securityContext and `restricted` PSA rejects every tenant TaskRun. It only hardens Tekton-injected containers; task steps must set their own (ticket #3). Do not remove it before Tekton Pipelines v1.16 (where it defaults to true).
 - `coschedule: disabled` replaces the deprecated `disable-affinity-assistant`: with the operator default (`workspaces`) Tekton rejects a TaskRun that binds two PVCs (`more than one PersistentVolumeClaim is bound`), and the terragrunt plan/apply pipelines bind `source` + `plans`.

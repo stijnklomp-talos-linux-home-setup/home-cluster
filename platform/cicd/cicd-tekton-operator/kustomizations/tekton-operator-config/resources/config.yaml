@@ -23,7 +23,11 @@ spec:
 
   pipeline:
     default-service-account: tekton-bot
-    default-timeout-minutes: 60
+    # Hard 3h ceiling for every PipelineRun/TaskRun that does not set its own
+    # timeout. Runs that DO set one are validated by the cluster-wide
+    # ValidatingAdmissionPolicy `tekton-run-timeout-cap` (resources/run-timeout-cap.yaml),
+    # which rejects anything >3h and rejects 0 (Tekton's "never time out").
+    default-timeout-minutes: 180
     default-managed-by-label-value: tekton
     disable-affinity-assistant: true
     # Replaces disable-affinity-assistant: with `workspaces` (the operator

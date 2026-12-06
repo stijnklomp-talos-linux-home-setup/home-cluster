@@ -3,3 +3,4 @@ kind: Kustomization
 
 resources:
   - ./resources/config.yaml
+  - ./resources/run-timeout-cap.yaml
