@@ -1,0 +1,34 @@
+# A PipelineRun that Pipelines-as-Code has queued for a concurrency slot is
+# useless once the per-run Git auth token in its `pac-gitauth-*` Secret has
+# expired. PaC v0.50.0 mints that token when it creates the run and never
+# refreshes it, so a run queued for longer than the GitHub App token lifetime
+# can only fail at git-clone once it finally gets a slot (and until then it
+# keeps holding that slot). This reaper cancels such runs so the queue drains.
+#
+# It looks at every queued run in every namespace. Runs without a PaC
+# `git-auth-secret` annotation (manual/non-PaC runs) are left alone, and runs
+# whose token cannot be shown to be expired are never touched.
+
+namespace: tekton-pipelines
+
+serviceAccount:
+  name: tekton-queued-run-reaper
+
+# Pinned to the cluster's kubectl minor, like the tenant-platform pruner.
+image: docker.io/alpine/kubectl:1.36.4
+
+# Five minutes bounds how long an already-dead run keeps holding a slot.
+schedule: "*/5 * * * *"
+
+# Fallback only. GitHub App installation tokens have a one-hour lifetime and
+# the token itself carries an `exp` claim, which the reaper prefers. If the
+# token is a `ghs_`/`ghu_` token in the older opaque format, the Secret's
+# creation time plus this TTL is used instead.
+tokenTTLSeconds: 3600
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi

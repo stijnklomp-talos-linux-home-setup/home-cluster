@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-14 | Last verified: 2026-11-14 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-06 | Last verified: 2026-12-06 -->
 
 # AGENTS.md (cicd-tekton-pipelines-as-code)
 
@@ -28,6 +28,7 @@ Full command table lives in the Setup section; offline validation: `helm templat
 | `kustomizations/upstream/pipelines-as-code-0.50.0.yaml` | upstream release manifest (refresh via documented curl in README) |
 | `kustomizations/pipelines-as-code/patches/configmaps.yaml` | controller URL (`pipelines-as-code.settleman.uk`) + dashboard URL + **PaC settings**: `auto-configure-new-github-repo: "false"`, auto-configure templates deleted (`null`), `require-ok-to-test-sha`, retention (`default-max-keep-runs: "3"`, `max-keep-run-upper-limit: "10"`) |
 | `charts/expose-pipelines-as-code/` | HTTPRoute `pipelines-as-code` -> `pipelines-as-code-controller:8080`, attached by `sectionName: https-pac` to the Istio gateway; TLS terminates at the Gateway |
+| `charts/queued-run-reaper/` | CronJob (`*/5`, namespace `tekton-pipelines`) that cancels a queued PipelineRun (`state=queued` + `spec.status=PipelineRunPending`) once the token in its `pac-gitauth-*` Secret has expired; skips runs that already started, non-PaC runs and tokens of unknown lifetime |
 | `secrets/pipelines-as-code-github-secrets.example.yaml` | GitHub App id/key/webhook placeholders; the webhook URL is configured in GitHub, not in the Secret |
 
 ## Conventions & rules
@@ -43,10 +44,12 @@ Full command table lives in the Setup section; offline validation: `helm templat
 - The webhook endpoint is public: PaC's HMAC validation of the webhook secret is the authentication boundary. If Cloudflare bot protection challenges GitHub deliveries, add a WAF skip rule for this hostname (runbook: `developer/docs/operations/cloudflare-domain-cutover.md`).
 - The GitHub App `repository` event is now optional: it only matters for auto-configure, which is off. Keep `push`, `pull_request`, `check_run`, `check_suite`, `commit_comment` and `issue_comment`.
 - Retention is deliberately two-layered: PaC keeps the 3 most recent runs per repository (`default-max-keep-runs`, raised per run up to 10 via `max-keep-runs`), and the Tekton pruner deletes anything finished over 24h. Per-run PVCs are owned by their PipelineRun, so deleting the run frees the PVC. Keep the default low enough for the 4-PVC build tier; raising it requires a tenant quota override.
+- A queued run's Git token expires before it can start: PaC v0.50.0 mints the per-run `pac-gitauth-*` token when it creates the run and never refreshes it, so a run queued longer than the 1h GitHub App token lifetime can only fail at git-clone (and holds a `concurrency_limit` slot until then). `queued-run-reaper` cancels such runs every 5 minutes. It reads the token's `exp` claim (falling back to the Secret creation time plus `tokenTTLSeconds` for opaque `ghs_` tokens) and patches `spec.status: Cancelled`, annotating the run `home.cluster/queued-run-reaper=expired-git-auth-token`. Never broaden it to cancel started runs or tokens of unknown lifetime. Newer PaC refreshes queued tokens at release; if this component is upgraded, revisit the reaper because it would pre-empt that refresh.
 - Cross-repo rules: workspace root `AGENTS.md`.
 
 ## Security
 - No real secrets, keys, or kubeconfigs may be committed; `*.example.yaml` + `.gitignore` are the only allowed pattern.
+- `queued-run-reaper` is the only workload that reads tenant Git tokens directly (cluster-wide Secret `get`); it needs the token's `exp` claim. Do not widen its RBAC to list/write Secrets.
 - `<ingress-ip>`, `<your-github-org>`, `<region>`, `<user-pool-id>` are TODOs, not values to invent.
 - Do not put Cloudflare Access in front of this hostname: GitHub webhooks cannot present an Access session. The webhook secret is the gate.
 
@@ -55,6 +58,7 @@ Full command table lives in the Setup section; offline validation: `helm templat
 - [ ] YAML parses (`helm template` or a yaml lint)
 - [ ] no Repository CR is rendered by this component (the registry owns them)
 - [ ] auto-configure stays off and the template keys stay deleted
+- [ ] `queued-run-reaper` RBAC stays `pipelineruns get/list/patch` + `secrets get` (no list/delete/write)
 - [ ] no gosmee release or chart is reintroduced; the GitHub App webhook points at `https://pipelines-as-code.settleman.uk`
 - [ ] No real secrets added (only `*.example.yaml`)
 - [ ] No placeholder replaced with a fabricated value

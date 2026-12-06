@@ -1,0 +1,133 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: tekton-queued-run-reaper
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: tekton-queued-run-reaper
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 240
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tekton-queued-run-reaper
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: tekton-queued-run-reaper
+        spec:
+          serviceAccountName: {{ .Values.serviceAccount.name }}
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: reaper
+              image: {{ .Values.image }}
+              imagePullPolicy: IfNotPresent
+              command:
+                - /bin/sh
+                - -c
+              args:
+                - |
+                  set -eu
+
+                  now=$(date +%s)
+                  token_ttl=${TOKEN_TTL_SECONDS:-3600}
+
+                  echo "queued-run-reaper: now=${now}; scanning queued PipelineRuns for expired git auth tokens"
+
+                  # PaC marks a run it has queued for a concurrency slot with the
+                  # state=queued label and Tekton's PipelineRunPending spec.status.
+                  # Only those runs are candidates; a run that already started is
+                  # never cancelled here.
+                  kubectl get pipelineruns --all-namespaces \
+                    -l pipelinesascode.tekton.dev/state=queued \
+                    -o jsonpath='{range .items[*]}{.metadata.namespace}{"|"}{.metadata.name}{"|"}{.spec.status}{"|"}{.metadata.annotations.pipelinesascode\.tekton\.dev/git-auth-secret}{"\n"}{end}' |
+                  while IFS='|' read -r namespace name status secret; do
+                    [ -n "${namespace:-}" ] || continue
+                    [ -n "${name:-}" ] || continue
+                    # Only a run Tekton is still holding for PaC.
+                    [ "${status:-}" = "PipelineRunPending" ] || continue
+                    # No PaC per-run git auth Secret: not ours to expire.
+                    [ -n "${secret:-}" ] || continue
+
+                    token_b64=$(kubectl -n "${namespace}" get secret "${secret}" \
+                      -o jsonpath='{.data.git-provider-token}' 2>/dev/null) || {
+                      echo "skip ${namespace}/${name}: Secret ${secret} is missing"
+                      continue
+                    }
+                    token=$(printf '%s' "${token_b64}" | base64 -d 2>/dev/null || true)
+
+                    expiry=""
+                    case "${token}" in
+                      # GitHub App token with the JWT payload appended. The `exp`
+                      # claim is authoritative, so a refreshed token is never
+                      # mistaken for an expired one.
+                      gh[sou]_*.*.*)
+                        payload=$(printf '%s' "${token}" | cut -d. -f2 | tr '_-' '/+')
+                        case $(( ${#payload} % 4 )) in
+                          2) payload="${payload}==" ;;
+                          3) payload="${payload}=" ;;
+                        esac
+                        expiry=$(printf '%s' "${payload}" | base64 -d 2>/dev/null |
+                          sed -n 's/.*"exp":\([0-9][0-9]*\).*/\1/p' || true)
+                        ;;
+                    esac
+                    if [ -z "${expiry}" ]; then
+                      # Older opaque `ghs_`/`ghu_` tokens: lifetime is one hour
+                      # from the Secret that PaC created with the run.
+                      case "${token}" in
+                        gh[sou]_*)
+                          created=$(kubectl -n "${namespace}" get secret "${secret}" \
+                            -o jsonpath='{.metadata.creationTimestamp}')
+                          created_epoch=$(date -d "${created}" +%s 2>/dev/null || echo 0)
+                          [ "${created_epoch}" -gt 0 ] && expiry=$(( created_epoch + token_ttl ))
+                          ;;
+                      esac
+                    fi
+                    if [ -z "${expiry}" ]; then
+                      echo "skip ${namespace}/${name}: cannot determine the token expiry"
+                      continue
+                    fi
+                    if [ "${expiry}" -gt "${now}" ]; then
+                      continue
+                    fi
+
+                    echo "cancel ${namespace}/${name}: git auth token expired at ${expiry} (${secret})"
+                    kubectl -n "${namespace}" annotate pipelinerun "${name}" --overwrite \
+                      home.cluster/queued-run-reaper="expired-git-auth-token" >/dev/null
+                    kubectl -n "${namespace}" patch pipelinerun "${name}" --type=merge \
+                      -p '{"spec":{"status":"Cancelled"}}' >/dev/null
+                  done
+
+                  echo "queued-run-reaper: done"
+              env:
+                - name: TOKEN_TTL_SECONDS
+                  value: {{ .Values.tokenTTLSeconds | quote }}
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}

@@ -20,6 +20,16 @@ releases:
     needs:
       - pipelines-as-code-operator
 
+  # Cancels a queued PipelineRun once the per-run Git token PaC minted for it
+  # has expired; otherwise that run holds a concurrency slot and can only fail
+  # at git-clone. See charts/queued-run-reaper/values.yaml.
+  - name: queued-run-reaper
+    chart: ./charts/queued-run-reaper
+    labels:
+      stage: "expose-operator"
+    needs:
+      - pipelines-as-code-operator
+
   # The gosmee webhook relay is retired: the public edge
   # (home-cloudflare-tunnel) serves pipelines-as-code.settleman.uk directly.
   # Point the GitHub App webhook at that hostname. The old `gosmee-client`

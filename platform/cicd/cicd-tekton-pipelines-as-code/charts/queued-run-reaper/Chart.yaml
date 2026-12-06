@@ -1,0 +1,6 @@
+apiVersion: v2
+name: queued-run-reaper
+description: Cancel Pipelines-as-Code queued PipelineRuns whose per-run Git token has expired
+type: application
+version: 0.1.0
+appVersion: 1.0.0
