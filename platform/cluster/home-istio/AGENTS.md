@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-14 | Last verified: 2026-11-14 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-11 | Last verified: 2026-12-11 -->
 
 # AGENTS.md (home-istio)
 
@@ -37,8 +37,8 @@ Full command table lives in the Setup section; offline validation: `helm lint ./
 | `manifests/istio-system/namespace.yaml` | raw manifest (not a kustomization) applied by the `istio-base` presync hook: privileged PodSecurity label for `istio-system` |
 | `kustomizations/ambient-probe-policy/probe-policy.yaml` | CCNP for SNAT-ed kubelet probes from `169.254.7.127/32` |
 | `kustomizations/ambient-sandbox/` | ticket #10 proof: ambient namespace with `PeerAuthentication` STRICT (PodSecurity baseline), nginx + curl |
-| `kustomizations/edge-route-namespaces/` | `istio.io/edge-route: enabled` label on the five route namespaces; applied by the edge helmfile presync hook (Helm cannot adopt namespaces owned by other components) |
-| `charts/edge-gateway/` | production edge: `Gateway` `istio-internal` (HTTPS terminate ×3 + TLS passthrough ×2 + HTTP redirect), multi-SAN `Certificate` `edge-tls` from `cloudflare-issuer`, redirect HTTPRoute |
+| `kustomizations/edge-route-namespaces/` | `istio.io/edge-route: enabled` label on the six route namespaces; applied by the edge helmfile presync hook (Helm cannot adopt namespaces owned by other components) |
+| `charts/edge-gateway/` | production edge: `Gateway` `istio-internal` (HTTPS terminate ×4 + TLS passthrough ×2 + HTTP redirect), multi-SAN `Certificate` `edge-tls` from `cloudflare-issuer`, redirect HTTPRoute |
 | `helmfile-edge.yaml.gotmpl` | separate helmfile for the edge; real address comes from `EDGE_LB_IP`, host suffix defaults to `settleman.uk`, committed address default is TEST-NET-1 |
 | `verify-ambient.sh` | acceptance test; needs docker + the workspace kubeconfig |
 
@@ -55,7 +55,8 @@ Full command table lives in the Setup section; offline validation: `helm lint ./
 - The `.gotmpl` suffix matters: every command is `helmfile -f helmfile-edge.yaml.gotmpl ...`; a file named `helmfile-edge.yaml` does not exist.
 - The gateway pod has **no node affinity** (ingress-nginx used to be pinned to the workers). It can schedule on the CI node; accepted risk, documented in README. Pinning would need a `GatewayClass.spec.parametersRef` ConfigMap, which this repo does not own.
 - The sandbox releases are part of `helmfile.yaml`: `-l stage=sandbox destroy` removes them only until the next `helmfile apply`. Retire them by deleting the releases from the helmfile.
-- Routes are owned by the component that owns the namespace: `cicd-argocd` (`argo`), `cicd-tekton-pipelines-as-code` (`pipelines-as-code`), `home-sso-auth-rbac` (`home-sso-auth`, `pinniped-system`). This component owns only the Gateway, the Certificate, the redirect route and the namespace labels.
+- Routes are owned by the component that owns the namespace: `cicd-argocd` (`argo`), `cicd-tekton-pipelines-as-code` (`pipelines-as-code`), `home-sso-auth-rbac` (`home-sso-auth`, `pinniped-system`), `home-git-lfs` (`git-lfs`). This component owns only the Gateway, the Certificate, the redirect route and the namespace labels.
+- `https-lfs` is a LAN-only listener: it has a certificate SAN and a route, but no Cloudflare Tunnel host. Adding one is a public-perimeter change, not a config tweak.
 - Public traffic arrives through `../home-cloudflare-tunnel`; cloudflared speaks HTTPS/SNI to `istio-internal-istio.istio-ingress:443`. The Gateway's `edge-tls` and Pinniped's serving certs are issued by `cloudflare-issuer` (public Let's Encrypt), so no private CA bundle is needed on the tunnel hop.
 - `allowedRoutes` is a namespace label selector (`istio.io/edge-route: enabled`). Never label tenant namespaces; tenants have no edge routes by design.
 - Pinniped is TLS **passthrough** (`tls-login`, `tls-kubectl`): the Gateway must never reference `supervisor-public-tls` or the impersonation proxy secret; those services terminate TLS themselves.
@@ -73,7 +74,7 @@ Full command table lives in the Setup section; offline validation: `helm lint ./
 - [ ] `helm lint` and `helm template` pass for every vendored chart + values file
 - [ ] `helmfile -f helmfile-edge.yaml.gotmpl template` renders with defaults and with `EDGE_*` overrides
 - [ ] `kubectl kustomize kustomizations/<name>` parses for every kustomization (raw manifests live in `manifests/`)
-- [ ] Gateway listeners are still six, with five distinct hostnames; every 443 route binds by `sectionName`
+- [ ] Gateway listeners are still seven, with six distinct hostnames; every 443 route binds by `sectionName`. `lfs` is LAN-only and is not a Cloudflare Tunnel host.
 - [ ] No tenant namespace carries `istio.io/edge-route`
 - [ ] No real secrets added (only `*.example.yaml`)
 - [ ] No placeholder replaced with a fabricated value

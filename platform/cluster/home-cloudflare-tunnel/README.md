@@ -23,8 +23,11 @@ allow-list. The connector only transports bytes.
 | `login.settleman.uk` | `tls-login` (TLS passthrough) | Pinniped Supervisor |
 | `kubectl.settleman.uk` | `tls-kubectl` (TLS passthrough) | Pinniped impersonation proxy |
 
-Keep the list in `charts/cloudflared/values.yaml` (`httpHosts`) in sync with
-the Gateway listeners in
+`httpHosts` must be a **subset** of the Gateway listeners: every tunnel host
+needs a listener, but not every listener needs a tunnel host. `lfs` is
+LAN-only by design and is absent from `httpHosts` — adding it there is how
+public access is enabled, and it requires a DNS record too. Keep the list in
+`charts/cloudflared/values.yaml` in sync with the public Gateway listeners in
 `../home-istio/charts/edge-gateway/values.yaml`.
 
 ## Prerequisites
@@ -35,8 +38,9 @@ the Gateway listeners in
   them against its system trust store.
 - A locally-managed tunnel and its credentials JSON (see the runbook,
   `developer/docs/operations/cloudflare-domain-cutover.md`).
-- DNS CNAMEs for the five hosts pointing at `<tunnel-uuid>.cfargotunnel.com`,
-  proxied.
+- DNS CNAMEs for the five public hosts pointing at
+  `<tunnel-uuid>.cfargotunnel.com`, proxied. `lfs.settleman.uk` is deliberately
+  absent: it is LAN-only.
 
 ## Deploy
 

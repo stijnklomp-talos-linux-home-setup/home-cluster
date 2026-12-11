@@ -1,4 +1,4 @@
-# Production edge Gateway (ticket #12). Replaces ingress-nginx for the four
+# Production edge Gateway (ticket #12). Replaces ingress-nginx for the five
 # cluster UIs and Pinniped. The committed defaults are TEST-NET-1
 # documentation values so the chart renders harmlessly; the live run passes
 # the real MetalLB address through helmfile-edge.yaml.gotmpl:
@@ -10,16 +10,19 @@
 lbIP: "192.0.2.10"
 hostSuffix: "settleman.uk"
 
-# Hostname prefixes. Keep them identical to the public Cloudflare Tunnel
-# routes and the Cognito callback URLs; they are part of the auth contract.
+# Hostname prefixes. The public ones must stay identical to the Cloudflare
+# Tunnel routes and the Cognito callback URLs; they are part of the auth
+# contract. `lfs` is LAN-only and deliberately not a tunnel host.
 hosts:
   argocd: argocd
   tekton: tekton
   pipelinesAsCode: pipelines-as-code
   login: login
   kubectl: kubectl
+  # LAN-only. Deliberately absent from the Cloudflare Tunnel's httpHosts.
+  lfs: lfs
 
-# One multi-SAN certificate for the three HTTPS-terminated hosts. The
+# One multi-SAN certificate for the four HTTPS-terminated hosts. The
 # cert-manager Gateway shim is not enabled on this cluster, so the
 # Certificate is explicit; Pinniped's passthrough hosts serve their own
 # certificates (also issued by cloudflare-issuer).

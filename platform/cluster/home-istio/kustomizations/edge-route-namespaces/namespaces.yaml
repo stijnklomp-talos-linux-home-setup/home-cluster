@@ -8,6 +8,8 @@
 # labels and never deletes the namespace or its other labels.
 #
 # Never add a tenant namespace here. Tenants have no edge routes by design.
+# Non-tenant service namespaces belong here too when they carry an edge route
+# (for example `git-lfs`), not only the cluster UIs.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -42,3 +44,13 @@ metadata:
   name: pinniped-system
   labels:
     istio.io/edge-route: enabled
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: git-lfs
+  labels:
+    istio.io/edge-route: enabled
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

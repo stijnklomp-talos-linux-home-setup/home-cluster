@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-14 | Last verified: 2026-11-14 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-11 | Last verified: 2026-12-11 -->
 
 # AGENTS.md (home-cloudflare-tunnel)
 
@@ -46,7 +46,7 @@ all-zero tunnel UUID.
 - Locally-managed tunnel: ingress rules live in this chart. If someone switches to a token-based (remotely-managed) tunnel, the config file is ignored — move the rules to the Cloudflare dashboard and record the change.
 - The tunnel UUID is runtime data, not a secret, but the credentials JSON is. Never commit `secrets/*.yaml` except the example.
 - Every public host must be HTTPS to the Gateway (`https://...:443`). The `login`/`kubectl` listeners are TLS passthrough; cloudflared is the TLS client, so the backend cert must cover the hostname.
-- Keep `httpHosts` identical to the Gateway listeners. A host in DNS/tunnel with no listener returns 404; a listener with no tunnel rule is unreachable publicly.
+- `httpHosts` must be a **subset** of the Gateway listeners: every tunnel host needs a listener, but not every listener needs a tunnel host. `lfs` is LAN-only by design and is absent from `httpHosts` — adding it there is how public access is enabled, and it requires a DNS record too. A host in DNS/tunnel with no listener returns 404; a listener with no tunnel rule is unreachable publicly.
 - Do not add Cloudflare Access in front of `login` or `kubectl`: it breaks the Pinniped CLI's token exchange. Access for the web UIs is optional and needs bypasses for API/OIDC paths; see the runbook.
 - The connector needs outbound 7844/TCP+UDP and DNS. Do not tighten the policy without testing a reconnect after a Cloudflare edge restart.
 - No Service and no Kubernetes API token. Keep it that way.
@@ -60,7 +60,7 @@ all-zero tunnel UUID.
 ## Checklist
 - [ ] `helm lint` and `helm template` pass for `charts/cloudflared`
 - [ ] `helmfile -f helmfile.yaml.gotmpl template` renders with the default zero UUID and with `CLOUDFLARE_TUNNEL_ID` set
-- [ ] `httpHosts` matches the Gateway listeners (five hosts: argocd, tekton, pipelines-as-code, login, kubectl)
+- [ ] `httpHosts` is a subset of the Gateway listeners (five public hosts today: argocd, tekton, pipelines-as-code, login, kubectl); `lfs` is LAN-only and must stay out
 - [ ] The namespace still enforces `restricted`; the pod has no API token
 - [ ] The Cilium policy still allows DNS + 7844 TCP/UDP + ICMP echo + Gateway 443
 - [ ] No real credentials added (only `*.example.yaml`)

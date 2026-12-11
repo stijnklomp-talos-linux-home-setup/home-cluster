@@ -4,7 +4,7 @@ Istio 1.31.3 for `home-cluster-1`: the internal edge and ambient mTLS. This
 component installs the control plane, the ambient data plane and the production
 edge `Gateway`. The per-service `HTTPRoute`/`TLSRoute` objects live in the
 repos that own their namespaces (`cicd-argocd`, `cicd-tekton-pipelines-as-code`,
-`home-sso-auth-rbac`).
+`home-sso-auth-rbac`, `home-git-lfs`).
 
 Ambient mode has no sidecars: a namespace opts in with
 `istio.io/dataplane-mode: ambient`, the Istio CNI node agent redirects its pod
@@ -102,6 +102,7 @@ objects in the owning namespaces replaced every Ingress:
 | `argocd.<suffix>` | `https-argocd` (HTTPS, terminate) | HTTPRoute `argo/argocd` | `argocd-server:80` |
 | `tekton.<suffix>` | `https-tekton` (HTTPS, terminate) | HTTPRoute `home-sso-auth/tekton-dashboard` | `tekton-oauth2-proxy:80` |
 | `pipelines-as-code.<suffix>` | `https-pac` (HTTPS, terminate) | HTTPRoute `pipelines-as-code/pipelines-as-code` | `pipelines-as-code-controller:8080` |
+| `lfs.<suffix>` | `https-lfs` (HTTPS, terminate) | HTTPRoute `git-lfs/lfs` | `lfsx:80` |
 | `login.<suffix>` | `tls-login` (TLS, passthrough) | TLSRoute `pinniped-system/pinniped-supervisor` | `pinniped-supervisor:443` |
 | `kubectl.<suffix>` | `tls-kubectl` (TLS, passthrough) | TLSRoute `pinniped-system/pinniped-impersonation` | `pinniped-concierge-impersonation-proxy-cluster-ip:443` |
 | three UI hosts (HTTP :80) | `http` | HTTPRoute `istio-ingress/redirect-to-https` | 301 to HTTPS |
@@ -109,7 +110,7 @@ objects in the owning namespaces replaced every Ingress:
 Details:
 
 - One explicit multi-SAN `Certificate` `edge-tls` (`cloudflare-issuer`, public
-  Let's Encrypt via Cloudflare DNS-01) serves all three terminated listeners.
+  Let's Encrypt via Cloudflare DNS-01) serves all four terminated listeners.
   The cert-manager Gateway shim is **not** used.
 - Pinniped keeps serving its own certificates through TLS passthrough, exactly
   like the old `ssl-passthrough` Ingress.
@@ -117,9 +118,9 @@ Details:
   generated gateway pod. A namespace label alone does not.
 - `allowedRoutes.namespaces.from: Selector` with label
   `istio.io/edge-route: enabled`. The label is applied to `istio-ingress`,
-  `argo`, `home-sso-auth`, `pipelines-as-code` and `pinniped-system` by the
-  helmfile presync hook (`kustomizations/edge-route-namespaces/`). Never label
-  tenant namespaces.
+  `argo`, `home-sso-auth`, `pipelines-as-code`, `pinniped-system` and
+  `git-lfs` by the helmfile presync hook
+  (`kustomizations/edge-route-namespaces/`). Never label tenant namespaces.
 
 The address is an environment value; the committed default is a TEST-NET-1
 documentation address. The public DNS suffix defaults to `settleman.uk`:
@@ -139,6 +140,9 @@ The public hostnames are `argocd.settleman.uk`, `tekton.settleman.uk`,
 through `home-cloudflare-tunnel`; the Gateway still routes by SNI/Host and
 enforces the `istio.io/edge-route` namespace allow-list. See
 [Public access](#public-access-cloudflare-tunnel) below.
+`lfs.settleman.uk` uses the same Gateway and certificate but is deliberately
+LAN-only: it has no Cloudflare Tunnel route. See
+`../home-git-lfs/README.md`.
 
 On a first install, wait for the address, the certificate and every route:
 

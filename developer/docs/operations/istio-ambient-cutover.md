@@ -45,7 +45,7 @@ sign-in (see the cutover record).
    - A TLS passthrough listener on :443 for Pinniped. The SNI hostnames must be distinct from the HTTPS hosts. Mixed mode is verified in Phase 0b; fall back to a separate address/port or an Istio-native `Gateway` only if a later Istio upgrade changes the behaviour.
    - `Gateway.spec.infrastructure.annotations` with `metallb.io/loadBalancerIPs: <lb-ip>` so the generated Service requests the existing address.
 3. Prepare the `HTTPRoute` objects and the Pinniped `TLSRoute` objects. Attach them only to `istio-internal`.
-4. Label the ambient namespaces only: application namespaces, `home-graphql`, and the ingress-gateway namespace. Do **not** label tenant namespaces, `argo`, `tekton-pipelines`, or `pinniped-system` with `istio.io/dataplane-mode: ambient`. (This is separate from the route-admission label `istio.io/edge-route: enabled`, which *is* set on `istio-ingress`, `argo`, `home-sso-auth`, `pipelines-as-code` and `pinniped-system`; it only controls which namespaces may attach routes.)
+4. Label the ambient namespaces only: application namespaces, `home-graphql`, and the ingress-gateway namespace. Do **not** label tenant namespaces, `argo`, `tekton-pipelines`, or `pinniped-system` with `istio.io/dataplane-mode: ambient`. (This is separate from the route-admission label `istio.io/edge-route: enabled`, which *is* set on `istio-ingress`, `argo`, `home-sso-auth`, `pipelines-as-code`, `pinniped-system` and `git-lfs` (added later); it only controls which namespaces may attach routes.)
 5. Do not apply any of this yet.
 
 ## Phase 0b — mixed 443 rehearsal (ticket #11)
@@ -350,10 +350,10 @@ nginx is reinstalled. Order:
    redirect route, and releases `<lb-ip>` back to MetalLB.
 3. Remove the route-admission labels the presync hook added — nginx and the
    reverted routes do not read them, and leaving them behind would silently
-   re-admit those five namespaces if a `Gateway` is ever recreated:
+   re-admit those six namespaces if a `Gateway` is ever recreated:
 
    ```sh
-   for ns in argo home-sso-auth pipelines-as-code pinniped-system istio-ingress; do
+   for ns in argo home-sso-auth pipelines-as-code pinniped-system istio-ingress git-lfs; do
      kubectl label ns "$ns" istio.io/edge-route- 2>/dev/null || true
    done
    ```

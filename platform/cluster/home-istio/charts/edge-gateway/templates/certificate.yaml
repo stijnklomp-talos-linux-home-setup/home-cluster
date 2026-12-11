@@ -1,5 +1,5 @@
 # One multi-SAN certificate for every HTTPS-terminated edge host. A single
-# Certificate means a single renewal and a single Secret for all three
+# Certificate means a single renewal and a single Secret for all four
 # listeners.
 #
 # The cert-manager Gateway shim (`config.gatewayAPI.enabled`) is deliberately
@@ -27,3 +27,4 @@ spec:
     - {{ printf "%s.%s" .Values.hosts.argocd .Values.hostSuffix | quote }}
     - {{ printf "%s.%s" .Values.hosts.tekton .Values.hostSuffix | quote }}
     - {{ printf "%s.%s" .Values.hosts.pipelinesAsCode .Values.hostSuffix | quote }}
+    - {{ printf "%s.%s" .Values.hosts.lfs .Values.hostSuffix | quote }}

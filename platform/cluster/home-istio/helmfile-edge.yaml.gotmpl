@@ -13,8 +13,9 @@
 # The chart creates the Gateway `istio-internal`, its multi-SAN Certificate
 # (public Cloudflare DNS-01 issuer), and the HTTP->HTTPS redirect route. The
 # per-service HTTPRoutes/TLSRoutes live in the repos that own their namespaces
-# (cicd-argocd, cicd-tekton-pipelines-as-code, home-sso-auth-rbac). Public
-# traffic reaches the Gateway through `home-cloudflare-tunnel`.
+# (cicd-argocd, cicd-tekton-pipelines-as-code, home-sso-auth-rbac,
+# home-git-lfs). Public traffic reaches the Gateway through
+# `home-cloudflare-tunnel`.
 #
 # The presync hook labels the route namespaces. It uses kubectl (not a Helm
 # release) so it can adopt namespaces created by other components without

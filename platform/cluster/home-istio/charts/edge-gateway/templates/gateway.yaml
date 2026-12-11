@@ -1,15 +1,15 @@
-# Production edge: HTTPS termination for the three UIs and raw TLS
-# passthrough for Pinniped, all on the existing MetalLB address. The listener
-# set deliberately mirrors the ticket #11 rehearsal (mixed HTTPS + TLS on one
-# :443 port); that combination is verified on Istio 1.31.3.
+# Production edge: HTTPS termination for the cluster UIs and Git LFS, and raw
+# TLS passthrough for Pinniped, all on the existing MetalLB address. The
+# listener set deliberately mirrors the ticket #11 rehearsal (mixed HTTPS + TLS
+# on one :443 port); that combination is verified on Istio 1.31.3.
 #
 # Public traffic arrives through the Cloudflare Tunnel connector
 # (platform/cluster/home-cloudflare-tunnel): Cloudflare terminates the public
 # TLS, and cloudflared connects to this Service by HTTPS/SNI. LAN clients with
 # split-horizon DNS hit the same listeners directly.
 #
-# Six listeners, five distinct hostnames: the HTTP :80 listener has no
-# hostname, and the five :443 listeners each own one. Gateway API listener
+# Seven listeners, six distinct hostnames: the HTTP :80 listener has no
+# hostname, and the six :443 listeners each own one. Gateway API listener
 # distinctness is (port, protocol, hostname), and `tls` is not part of it.
 # That is also why every route below binds by sectionName — port 443 alone is
 # ambiguous.
@@ -80,6 +80,25 @@ spec:
 
     - name: https-pac
       hostname: {{ printf "%s.%s" .Values.hosts.pipelinesAsCode .Values.hostSuffix | quote }}
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ .Values.certificate.secretName }}
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              {{ .Values.routeLabel.key }}: {{ .Values.routeLabel.value | quote }}
+
+    # Git LFS. LAN-only for now: there is no Cloudflare Tunnel rule for this
+    # host, so public DNS does not point at it. When that changes the rule is
+    # one entry in home-cloudflare-tunnel's httpHosts plus a DNS record.
+    - name: https-lfs
+      hostname: {{ printf "%s.%s" .Values.hosts.lfs .Values.hostSuffix | quote }}
       port: 443
       protocol: HTTPS
       tls:
