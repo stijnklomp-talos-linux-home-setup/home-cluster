@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-03 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-11 -->
 
 # AGENTS.md (developer/pipelines)
 
@@ -26,7 +26,7 @@ catalog.
 
 | Chart | Task/pipeline | Notes |
 |-------|---------------|-------|
-| `git-clone` | `git-clone-v1` | tektoncd catalog fork |
+| `git-clone` | `git-clone-v1` | tektoncd catalog fork; optional `lfs-pull` step (`lfsInclude`/`lfsImage`, inert by default; CI egress decision pending) |
 | `npm-install` | `npm-install-v1` | installs via the Verdaccio cache (`cicd-verdaccio`); reads the `npm-npmrc` ConfigMap as the `npmrc` workspace (owned by `tenant-platform` in every tenant namespace); UID 65532, `HOME=/tmp` |
 | `npm-install-secrets` | `npm-secret` | optional private-registry token; leave unset/empty for the public registry |
 | `docker-build-publish` | `build-push-v1` (rootless Buildah, canonical) + `kaniko-v1` (deprecated **alias**, identical spec) | runs under `restricted` with the `profiles/buildah-userns.json` Localhost seccomp profile (Talos patch: `platform/node/patches/buildah-seccomp.yaml`); no root task remains. `npm-secret` ref is `optional: true` |

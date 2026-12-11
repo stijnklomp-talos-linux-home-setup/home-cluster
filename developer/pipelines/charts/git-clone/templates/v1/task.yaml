@@ -112,6 +112,23 @@ spec:
       type: string
       # default: "/home/git"
       default: "/tekton/home"
+    - name: lfsImage
+      description: |
+        Image carrying `git-lfs` and a shell, used only when `lfsInclude` is
+        non-empty. Must run as a non-root UID inside the cluster's restricted
+        Pod Security profile. The default is a shell-only placeholder without
+        `git-lfs`: leave `lfsInclude` empty, or set this to an image that
+        carries `git-lfs`.
+      type: string
+      default: "docker.io/alpine/git:2.47.2"
+    - name: lfsInclude
+      description: |
+        Comma-separated include patterns for `git lfs pull` (e.g.
+        "assets/sprites/**"). Empty means no LFS objects are fetched and the
+        `lfs-pull` step does nothing — the default, because a full pull of a
+        large repository will not fit in a tenant workspace quota.
+      type: string
+      default: ""
   results:
     - name: commit
       description: The precise commit SHA that was fetched by this Task.
@@ -254,3 +271,56 @@ spec:
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.commit.path)"
         printf "%s" "${PARAM_URL}" > "$(results.url.path)"
+    - name: lfs-pull
+      image: "$(params.lfsImage)"
+      env:
+      - name: HOME
+        value: "$(params.userHome)"
+      - name: LFS_INCLUDE
+        value: $(params.lfsInclude)
+      - name: CHECKOUT_DIR
+        value: "$(workspaces.output.path)/$(params.subdirectory)"
+      - name: LFS_IMAGE
+        value: $(params.lfsImage)
+      - name: WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND
+        value: $(workspaces.basic-auth.bound)
+      - name: WORKSPACE_BASIC_AUTH_DIRECTORY_PATH
+        value: $(workspaces.basic-auth.path)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      script: |
+        #!/usr/bin/env sh
+        set -eu
+
+        # Fetching nothing is the default and must stay cheap.
+        if [ -z "${LFS_INCLUDE}" ] ; then
+          echo "lfsInclude is empty: no LFS objects fetched."
+          exit 0
+        fi
+
+        # The default image is a shell placeholder, not an LFS image. The
+        # empty-LFS_IMAGE case is a guard for a caller that blanks the param.
+        if [ -z "${LFS_IMAGE}" ] || ! git lfs version >/dev/null 2>&1 ; then
+          echo "lfsInclude is set but lfsImage ('${LFS_IMAGE}') has no git-lfs." >&2
+          echo "Enabling LFS in CI is blocked pending the egress decision:" >&2
+          echo "see developer/docs/operations/git-lfs-nas-plan.md section 9." >&2
+          exit 1
+        fi
+
+        if [ "${WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND}" = "true" ] ; then
+          cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.git-credentials" "${HOME}/.git-credentials"
+          cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.gitconfig" "${HOME}/.gitconfig"
+          chmod 400 "${HOME}/.git-credentials" "${HOME}/.gitconfig"
+        fi
+
+        cd "${CHECKOUT_DIR}"
+        git lfs install --local
+        git lfs pull --include="${LFS_INCLUDE}"
+        git lfs fsck

@@ -65,7 +65,7 @@ node file, so it is part of the platform, not of a tenant namespace.
 
 | Task / object | Runs under `restricted` | Notes |
 |---|---|---|
-| `git-clone-v1` | yes | UID 65532 |
+| `git-clone-v1` | yes | UID 65532; optional `lfs-pull` step, inert unless `lfsInclude` is set |
 | `npm-install-v1` | yes | UID 65532, `HOME=/tmp` |
 | `gitops-yaml-bump-v1` | yes | UID 65532, local git daemon + GitHub |
 | `terragrunt-plan-v1` / `-apply-destroy-v1` | yes | UID 65532, two PVCs OK (`coschedule: disabled`) |
