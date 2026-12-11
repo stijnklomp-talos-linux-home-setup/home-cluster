@@ -1,0 +1,55 @@
+# Static storage for the LFS server. A static PV rather than the NFS CSI
+# driver: this is one volume for one consumer, and a provisioner would add a
+# controller and a node DaemonSet to upgrade for no benefit.
+#
+# Apply order matters — the PVC lives in `git-lfs`, which
+# platform/cluster/home-istio creates when it labels the route namespace.
+# This component therefore requires the edge Gateway to be applied first.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: git-lfs-nfs
+  labels:
+    app.kubernetes.io/name: git-lfs
+spec:
+  # Cosmetic on NFS: the server does not enforce it. The real ceiling is the
+  # NAS pool, and limits.maxObjectSize in the chart values.
+  capacity:
+    storage: 4Ti
+  accessModes:
+    - ReadWriteOnce
+  # Never delete objects because a claim went away. Uploaded assets are not
+  # reproducible from the git history — that is the whole point of the repo.
+  persistentVolumeReclaimPolicy: Retain
+  # Empty string, not "longhorn": this volume is bound statically and must not
+  # be adopted by the default dynamic class.
+  storageClassName: ""
+  mountOptions:
+    # NFSv4.1, not v3: Talos carries no rpc.statd, and mount.nfs refuses a v3
+    # mount without it.
+    - nfsvers=4.1
+    # Retry forever rather than failing a transfer; LFSX surfaces an
+    # unreachable volume through /ready, so a hung mount is not silent.
+    - hard
+    - rsize=1048576
+    - wsize=1048576
+    - noresvport
+  nfs:
+    server: 192.168.1.113
+    path: /volume1/lfs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lfsx-data
+  namespace: git-lfs
+  labels:
+    app.kubernetes.io/name: git-lfs
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  volumeName: git-lfs-nfs
+  resources:
+    requests:
+      storage: 4Ti

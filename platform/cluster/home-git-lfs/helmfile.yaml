@@ -1,0 +1,41 @@
+# Git LFS storage on the NAS. Apply after the edge Gateway
+# (`home-istio/helmfile-edge.yaml.gotmpl`): the route binds to a listener that
+# component creates, and the `git-lfs` namespace (with its edge-route label)
+# is created there too.
+#
+#   helmfile apply
+#
+# Storage is a static PV/PVC applied by a presync hook, not a dynamic class.
+helmDefaults:
+  # The namespace comes from home-istio's route-namespace list, which owns the
+  # label admission depends on. Creating it here would give two owners for one
+  # object and let an apply prune the other's labels.
+  createNamespace: false
+  wait: true
+  timeout: 900 # 15 minutes; the first pull is the slow part
+  atomic: true
+
+releases:
+  - name: lfsx
+    namespace: git-lfs
+    chart: ./charts/upstream/lfsx-1.26.153.tgz
+    version: 1.26.153
+    labels:
+      stage: "upstream"
+    values:
+      - values/lfsx-values.yaml
+    hooks:
+      - events: ["presync"]
+        kubectlApply:
+          filename: kustomizations/lfs-storage/storage.yaml
+      - events: ["presync"]
+        kubectlApply:
+          filename: kustomizations/lfs-network/networkpolicy.yaml
+
+  - name: lfs-route
+    namespace: git-lfs
+    chart: ./charts/lfs-route
+    labels:
+      stage: "route"
+    needs:
+      - lfsx

@@ -1,0 +1,14 @@
+# LAN-only in the current design: there is no Cloudflare Tunnel route for this
+# host, so public DNS does not point at it. Adding one later is a listener in
+# home-istio plus an entry in home-cloudflare-tunnel's httpHosts.
+host: lfs.settleman.uk
+
+gateway:
+  name: istio-internal
+  namespace: istio-ingress
+  # Port 443 is shared with five other listeners; bind by sectionName.
+  sectionName: https-lfs
+
+backend:
+  name: lfsx
+  port: 80

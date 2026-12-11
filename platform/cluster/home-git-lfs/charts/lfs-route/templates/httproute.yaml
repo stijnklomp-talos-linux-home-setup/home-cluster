@@ -1,0 +1,33 @@
+# Git LFS endpoint on the internal edge gateway. TLS terminates at the
+# Gateway; LFSX listens on plain HTTP behind it.
+#
+# The timeout is not optional. Envoy's default route timeout is 15s, and the
+# first object larger than a few hundred MB over a LAN link will blow through
+# it — the batch request succeeds and the transfer dies halfway, which looks
+# like a corrupted server rather than a timeout. 3600s matches the chart's
+# terminationGracePeriodSeconds.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: lfs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: lfs-route
+    app.kubernetes.io/part-of: git-lfs
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.sectionName }}
+  hostnames:
+    - {{ .Values.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      timeouts:
+        request: 3600s
+      backendRefs:
+        - name: {{ .Values.backend.name }}
+          port: {{ .Values.backend.port }}

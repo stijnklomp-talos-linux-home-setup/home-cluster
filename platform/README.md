@@ -10,7 +10,7 @@ with its own `README.md` and `AGENTS.md`.
 |-------|-----------|------------------|
 | Machine | [`node/`](node/README.md) | Talos install, upgrades, node patches, schematics |
 | Cloud | [`infra/`](infra/) | Terraform: remote state (S3), Cognito federation, Talos cluster definition |
-| Cluster | [`cluster/`](cluster/) | CNI, load balancer, TLS, storage, service mesh + edge gateway, Cloudflare Tunnel |
+| Cluster | [`cluster/`](cluster/) | CNI, load balancer, TLS, storage, Git LFS storage, service mesh + edge gateway, Cloudflare Tunnel |
 | Delivery | [`cicd/`](cicd/) | Tekton, Pipelines-as-Code, npm cache, tenant platform, ArgoCD |
 | GitOps | [`gitops/`](gitops/README.md) | ApplicationSets that turn declarations into running apps |
 
@@ -26,12 +26,13 @@ Order is not optional — several components provide what the next one needs.
 4. **cert-manager** — issues `home-root-ca` and the serving certs.
 5. **Longhorn** — persistent storage, including the Verdaccio and Tekton PVCs.
 6. **Istio** (ambient) — then the edge Gateway, which is a second helmfile: `helmfile -f helmfile-edge.yaml.gotmpl`.
-7. **Cloudflare Tunnel** — `home-cloudflare-tunnel`, after the edge Gateway. It is outbound-only and publishes `*.settleman.uk`; no router port-forward or inbound firewall rule is needed. Cloudflare terminates public TLS and forwards each hostname to the Gateway.
+7. **Git LFS** — `home-git-lfs`, after the edge Gateway: LFSX serves allowlisted repositories' large objects from a static NFS volume on the NAS; LAN-only.
+8. **Cloudflare Tunnel** — `home-cloudflare-tunnel`, after the edge Gateway. It is outbound-only and publishes `*.settleman.uk`; no router port-forward or inbound firewall rule is needed. Cloudflare terminates public TLS and forwards each hostname to the Gateway.
 
 **Then the delivery layer**, in this order:
 
-8. `cicd-tekton-operator` → `cicd-tekton-pipelines-as-code` → `cicd-verdaccio` → `tenant-platform` → `cicd-argocd`.
-9. **GitOps bootstrap**, once: `kubectl apply -f gitops/bootstrap.yaml`. From then on ArgoCD owns the apps.
+9. `cicd-tekton-operator` → `cicd-tekton-pipelines-as-code` → `cicd-verdaccio` → `tenant-platform` → `cicd-argocd`.
+10. **GitOps bootstrap**, once: `kubectl apply -f gitops/bootstrap.yaml`. From then on ArgoCD owns the apps.
 
 ## Teardown order
 

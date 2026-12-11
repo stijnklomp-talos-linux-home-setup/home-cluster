@@ -1,0 +1,67 @@
+# LFSX serves the large objects of a GitHub repository from a directory on the
+# NAS. Authentication is delegated to GitHub: the client presents the token it
+# would clone with, and LFSX asks the forge what that token may do. There is no
+# account list here, by design — see the ADR.
+#
+# One replica, by construction: an upload is staged and renamed into place,
+# which is atomic on one filesystem and undefined across two.
+
+image:
+  repository: ghcr.io/ferrlabs/lfsx
+  # Pinned by digest. The tag is kept for humans; the digest is what runs.
+  tag: "1.26.153@sha256:0013443b637b9fa34a49485a8d7e58f96faa163f9381c19afd0929c00907a9a1"
+
+# The HTTPRoute backend and the operational commands address the workload as
+# `lfsx`. Without this the chart would name it `lfsx-lfsx` (release + chart).
+fullnameOverride: lfsx
+
+config:
+  # Echoed in every batch response; clients reconnect to it for each object.
+  # A wrong value negotiates successfully and fails every transfer.
+  publicUrl: "https://lfs.settleman.uk"
+  logLevel: info
+
+auth:
+  mode: github
+  # Anonymous read would spend the server's bandwidth on anyone who finds the
+  # endpoint. Off, and it stays off while this is LAN-only.
+  anonymousRead: false
+  # The approval gate: a repository that is not listed here gets a 404, so
+  # pointing a new private repo at this server requires a reviewed commit.
+  # No wildcards on purpose.
+  allowed:
+    - lost-video-game/lost-video-game
+  cacheTtl: 60
+  rejectionTtl: 10
+
+limits:
+  # The claim is a fixed-size export and one runaway upload would fill it for
+  # every repository at once. 5 GiB, digits only (the chart rejects "5Gi").
+  maxObjectSize: 5368709120
+
+persistence:
+  enabled: true
+  # Static claim owned by kustomizations/lfs-storage/storage.yaml.
+  existingClaim: lfsx-data
+
+dashboard:
+  enabled: false
+
+# Replaced by kustomizations/lfs-network/networkpolicy.yaml, which is a
+# CiliumNetworkPolicy matching how the rest of this cluster writes policy.
+# The chart's own NetworkPolicy is the generic one and does not model the
+# ambient HBONE hop.
+networkPolicy:
+  enabled: false
+
+# No Prometheus is installed in this cluster; the chart's default scrape
+# annotations would point at nothing. `null`, not `{}`: Helm merges maps, so an
+# empty map leaves the chart defaults in place.
+podAnnotations: null
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
