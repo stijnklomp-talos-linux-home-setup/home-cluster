@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-11-14 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-11 -->
 
 # AGENTS.md (developer/docs)
 
@@ -20,7 +20,7 @@ None — docs only.
 | Path | Contents |
 |------|----------|
 | `README.md` | Index |
-| `GLOSSARY.md` | Vocabulary: tenancy, CI/CD, service networking |
+| `GLOSSARY.md` | Vocabulary: tenancy, CI/CD, service networking, Git LFS storage |
 | `architecture-decision-log/` | `home/` = ADRs for this cluster; `templates/standard-adr-template.md` = format |
 | `cicd/access/` | SSO login + Pinniped kubeconfig guide |
 | `cicd/pipelines/{setup,tips,troubleshoot,retention}/` | How to run Tekton pipelines via PaC in tenant namespaces |

@@ -93,3 +93,36 @@ _Avoid_: API gateway, ingress
 **Public route**:
 An edge route explicitly attached to the public gateway; without one, a service is not reachable from the internet.
 _Avoid_: exposed service, ingress
+
+## Git LFS storage
+
+**Forge**:
+The service that hosts a Git repository and decides who may read or write it.
+GitHub here.
+_Avoid_: server, origin (that is a remote name), remote
+
+**LFS pointer**:
+The small text file committed to git in place of a large file; it names the
+object's digest and size, and is all that git itself stores.
+_Avoid_: stub, placeholder, reference
+
+**LFS object**:
+A large file's content, held by the LFS server and addressed by its SHA-256
+digest. The pointer stands in for it in the repository.
+_Avoid_: asset (broader), binary, blob (ambiguous with the pointer)
+
+**LFS server**:
+The service that answers the LFS batch API and serves object transfers. It is
+not the forge and not a file share.
+_Avoid_: asset store, file server, artifact registry
+
+**NFS export**:
+A directory on the NAS that its NFS server publishes to a restricted set of
+client addresses.
+_Avoid_: share (the SMB word), mount (the client side)
+
+**Split-horizon DNS**:
+Answering one hostname with a LAN address to LAN clients and a public address
+to everyone else.
+_Avoid_: hairpin NAT (a routing trick, not name resolution), DDNS (unrelated:
+it updates a public record when the ISP address changes)
