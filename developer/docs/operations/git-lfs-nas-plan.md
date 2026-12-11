@@ -1,7 +1,26 @@
 # Implementation plan — Git LFS objects on the NAS
 
-**Status:** ready to implement. Delete this file (or mark it `Implemented`) once
-the checklist in §11 is complete.
+**Status:** Implemented (2026-12-11). The component, edge wiring, ADR/glossary
+and inert CI mechanism are in place. Live apply and the §7.2 checks await
+operator approval (see §6 and §9).
+
+Implementation notes (where the code deliberately differs from the text below):
+
+- `home-git-lfs/values/lfsx-values.yaml` sets `fullnameOverride: lfsx`; the
+  chart would otherwise name the Service `lfsx-lfsx` and the HTTPRoute backend
+  would not resolve.
+- `podAnnotations: null`, not `{}`: Helm merges maps, so an empty map leaves
+  the chart's Prometheus annotations in place.
+- The Tekton `lfs-pull` step defaults `lfsImage` to the repo's verified
+  `docker.io/alpine/git:2.47.2` shell image. A literal empty image makes
+  Kubernetes reject every TaskRun pod, so the step checks for a working
+  `git lfs` instead of an empty param.
+- The chart's `0d09131d…` digest is the OCI manifest digest; the vendored
+  archive's `sha256sum` is `df777a2e…`. Both are recorded in the component's
+  `AGENTS.md`.
+- The `lfs-route` values comment counts five other :443 listeners (six
+  listeners share :443 including LFS itself); the plan's "six other" is an
+  off-by-one.
 
 **Audience:** an AI coding agent working in `home-cluster` with no access to the
 conversation that produced this document. Everything needed is in here.
