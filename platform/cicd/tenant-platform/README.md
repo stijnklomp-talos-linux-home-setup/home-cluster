@@ -171,6 +171,27 @@ upgrade, and the pruner deletes it with the namespace; Longhorn's default
 Tasks also need `fsGroup: 65532` on the PipelineRun `podTemplate` (see the usage
 examples) so the restricted UID can write.
 
+### BuildKit builders
+
+A `buildkit` block in a registry entry opts that tenant into a platform-owned
+BuildKit builder in `tekton-builders` (`platform/cicd/cicd-buildkit`):
+
+```yaml
+    buildkit:
+      enabled: true
+      cacheSize: 100Gi
+      resources:
+        requests: {cpu: "1", memory: 2Gi}
+        limits: {cpu: "4", memory: 12Gi}
+```
+
+The builder cache PVC is platform storage and does **not** count against the
+tenant quota. The tenant namespace stays `restricted`; `tenant-platform` only
+adds an egress allowance to that tenant's builder. Apply `tenant-platform`
+before `cicd-buildkit`. The builder is privileged inside a pod user namespace
+and is constrained by a `ValidatingAdmissionPolicy`; see
+[buildkit-builder-adr.md](../../../architecture-decision-log/home/buildkit-builder-adr.md).
+
 ### Cutover and rollback
 
 Order matters: PaC enforces globally unique Repository URLs, so the old CRs must

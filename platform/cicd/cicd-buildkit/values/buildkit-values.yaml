@@ -1,0 +1,23 @@
+# Operator overrides for the BuildKit builders.
+#
+# The tenant list is layered in from ../tenant-platform/values/tenants.yaml;
+# never add tenant names here.
+
+image:
+  # Pin the tag and the amd64 manifest digest. The admission policy rejects any
+  # other image in tekton-builders, so bump both together.
+  tag: v0.35.2
+  digest: sha256:8733a13224e377fe2559853a728b8fe73f07aa810a159bfd8120b0e83750c483
+
+# Builders run on the CI node, the same node the Tekton default pod template
+# prefers for TaskRun pods.
+nodeSelector:
+  node-role.kubernetes.io/ci: ""
+
+# BuildKit GC. The Cargo/xwin cache mounts must survive between releases; the
+# stock 48h policy would discard them.
+gc:
+  cacheMountKeepDuration: 720h
+  cacheMountKeepBytes: 70GB
+  allKeepDuration: 336h
+  allKeepBytes: 85GB

@@ -102,6 +102,7 @@ namespace.
 | `git-clone-v1` | clone repo into workspace |
 | `npm-install-v1` | pnpm/npm install via the Verdaccio cache (`cicd-verdaccio`); bind the `npmrc` workspace to the tenant's `npm-npmrc` ConfigMap |
 | `build-push-v1` | rootless Buildah build + push (Docker Hub or the tenant's registry); bind the optional `npmrc` workspace for Dockerfile npm installs |
+| `buildkit-build-v1` | BuildKit build on the tenant's platform builder (`platform/cicd/cicd-buildkit`); `# syntax=`, `RUN --mount=type=cache`, `--target`, local export. No image push |
 | `kaniko-v1` | deprecated alias of `build-push-v1`; may be removed once no `.tekton/` references it; it no longer runs kaniko |
 | `app-release-v1` | clone → build-push → optional `gitops-yaml-bump-v1`; used by the app-repo PipelineRun examples |
 | `gitops-yaml-bump-v1` | sets flat `key=value` keys in a `home-cluster` app declaration and commits (`[skip ci]`) → ArgoCD syncs the env |

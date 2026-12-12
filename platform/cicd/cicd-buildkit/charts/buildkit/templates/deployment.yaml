@@ -1,0 +1,110 @@
+{{- range $tenant := .Values.tenants }}
+{{- $buildkit := $tenant.buildkit | default dict }}
+{{- if $buildkit.enabled }}
+{{- $resources := mergeOverwrite (deepCopy $.Values.defaults.resources) ($buildkit.resources | default dict) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: buildkit-{{ $tenant.namespace }}
+  namespace: {{ $.Values.namespace.name }}
+  labels:
+    app.kubernetes.io/name: buildkit
+    app.kubernetes.io/instance: buildkit-{{ $tenant.namespace }}
+    home.cluster/tenant: {{ $tenant.owner | quote }}
+    home.cluster/component: cicd-buildkit
+spec:
+  replicas: 1
+  # RWO cache volume: never run two buildkitd pods on the same claim.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: buildkit
+      home.cluster/tenant: {{ $tenant.owner | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: buildkit
+        app.kubernetes.io/instance: buildkit-{{ $tenant.namespace }}
+        home.cluster/tenant: {{ $tenant.owner | quote }}
+        home.cluster/component: cicd-buildkit
+    spec:
+      # Root inside a pod user namespace: privileged is scoped to the
+      # namespace, not the node. Enforced by admission-policy.yaml.
+      hostUsers: false
+      automountServiceAccountToken: false
+      serviceAccountName: buildkit-{{ $tenant.namespace }}
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+      nodeSelector:
+{{ toYaml $.Values.nodeSelector | indent 8 }}
+{{- with $.Values.tolerations }}
+      tolerations:
+{{ toYaml . | indent 8 }}
+{{- end }}
+      containers:
+        - name: buildkitd
+          image: {{ include "buildkit.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - --config
+            - /etc/buildkit/buildkitd.toml
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: Unconfined
+          ports:
+            - name: grpc
+              containerPort: {{ $.Values.port }}
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - buildctl
+                - --addr
+                - unix:///run/buildkit/buildkitd.sock
+                - debug
+                - workers
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - buildctl
+                - --addr
+                - unix:///run/buildkit/buildkitd.sock
+                - debug
+                - workers
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+{{ toYaml $resources | indent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/buildkit
+              readOnly: true
+            - name: cache
+              mountPath: /var/lib/buildkit
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: buildkit-{{ $tenant.namespace }}-config
+        - name: cache
+          persistentVolumeClaim:
+            claimName: buildkit-{{ $tenant.namespace }}-cache
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+{{- end }}
+{{- end }}

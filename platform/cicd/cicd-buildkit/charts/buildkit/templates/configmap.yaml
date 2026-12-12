@@ -1,0 +1,41 @@
+{{- range $tenant := .Values.tenants }}
+{{- $buildkit := $tenant.buildkit | default dict }}
+{{- if $buildkit.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkit-{{ $tenant.namespace }}-config
+  namespace: {{ $.Values.namespace.name }}
+  labels:
+    app.kubernetes.io/name: buildkit
+    app.kubernetes.io/instance: buildkit-{{ $tenant.namespace }}
+    home.cluster/tenant: {{ $tenant.owner | quote }}
+    home.cluster/component: cicd-buildkit
+data:
+  buildkitd.toml: |
+    # buildkitd configuration for tenant {{ $tenant.owner }}.
+    #
+    # The daemon is rootful, but the pod runs inside a user namespace
+    # (hostUsers: false), so "root" is only root inside the pod.
+    root = "/var/lib/buildkit"
+
+    [grpc]
+      address = ["unix:///run/buildkit/buildkitd.sock", "tcp://0.0.0.0:{{ $.Values.port }}"]
+
+    [worker.oci]
+      enabled = true
+      snapshotter = "overlayfs"
+      gc = true
+      # Keep RUN --mount=type=cache data (the Cargo registry, target dir,
+      # xwin cache) across releases. The stock 48h policy would throw it away.
+      [[worker.oci.gcpolicy]]
+        keepDuration = {{ $.Values.gc.cacheMountKeepDuration | quote }}
+        keepBytes = {{ $.Values.gc.cacheMountKeepBytes | quote }}
+        filters = ["type==exec.cachemount"]
+      [[worker.oci.gcpolicy]]
+        keepDuration = {{ $.Values.gc.allKeepDuration | quote }}
+        keepBytes = {{ $.Values.gc.allKeepBytes | quote }}
+        all = true
+{{- end }}
+{{- end }}

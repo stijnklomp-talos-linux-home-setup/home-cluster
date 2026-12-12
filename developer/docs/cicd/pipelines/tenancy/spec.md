@@ -74,6 +74,12 @@ tenants:
         size: 20Gi                 # required
         accessModes: [ReadWriteOnce]   # optional, default [ReadWriteOnce]
         storageClassName: longhorn     # optional, cluster default when omitted
+    buildkit:                      # optional; platform BuildKit builder for this tenant
+      enabled: true                # required when the block is present
+      cacheSize: 100Gi             # optional; builder cache PVC, default 100Gi
+      resources:                   # optional; builder container requests/limits
+        requests: {cpu: "1", memory: 2Gi}
+        limits: {cpu: "4", memory: 12Gi}
 ```
 
 Validation rules:
@@ -85,6 +91,7 @@ Validation rules:
 - `tier` is `build` or `deploy`.
 - `developers` may be empty. Email addresses are personal data; do not commit them to a public repository if that is a concern.
 - `persistentVolumeClaims[]` is optional. `name` is a DNS subdomain unique within the tenant namespace, `size` is required, `accessModes` is a subset of the four Kubernetes modes (default `ReadWriteOnce`) and `storageClassName` defaults to the cluster default.
+- `buildkit` is optional. `enabled` must be a boolean; `cacheSize` is a storage quantity; `resources` is a map with `requests`/`limits`. Enabling it renders a platform builder in `tekton-builders` (see below) and adds a tenant egress allowance to that builder. The builder's cache PVC is **not** a tenant PVC and does not count against the tenant storage quota.
 - The registry is applied with GitOps or `helmfile apply`; there is no other list of namespaces or repositories.
 
 ## GitHub authentication
@@ -156,6 +163,9 @@ For each tenant namespace, the `CiliumNetworkPolicy` must:
 - cluster DNS: `kube-system`, `k8s-app=kube-dns`, UDP/TCP 53;
 - Verdaccio: namespace `verdaccio`, TCP 4873;
 - `world` (public internet);
+- for a tenant with `buildkit.enabled`: the matching builder in `tekton-builders`
+  (labels `app.kubernetes.io/name=buildkit`, `home.cluster/tenant=<owner>`),
+  TCP 1234;
 - for `deploy` only: `kube-apiserver`.
 
 **Egress deny (takes precedence over `world`):**
@@ -167,6 +177,36 @@ For each tenant namespace, the `CiliumNetworkPolicy` must:
 The pod and service CIDRs are intentionally not denied: that would also deny DNS and Verdaccio. Other namespaces and the API server are denied by default because they are cluster IPs and are not in the allow list.
 
 Residual behavior: a `build` tenant can reach the public internet (needed for git, package downloads and registry pushes). Quotas bound resources, not outbound traffic.
+
+## BuildKit builders
+
+A tenant with `buildkit.enabled` gets a BuildKit daemon in the platform-owned
+`tekton-builders` namespace, **not** in its own namespace. The tenant namespace
+stays `restricted`; the builder is the only privileged workload and is confined
+to a pod user namespace (`hostUsers: false`). Decision and alternatives:
+[buildkit-builder-adr.md](../../../architecture-decision-log/home/buildkit-builder-adr.md).
+
+For each enabled tenant, `platform/cicd/cicd-buildkit` renders:
+
+| Object (in `tekton-builders`) | Contract |
+|---|---|
+| `Deployment` `buildkit-<namespace>` | One replica, `Recreate`, `hostUsers: false`, `privileged: true`, pinned `moby/buildkit` image, `/var/lib/buildkit` on the cache PVC. |
+| `Service` `buildkit-<namespace>` | ClusterIP, TCP 1234. |
+| `PersistentVolumeClaim` `buildkit-<namespace>-cache` | Longhorn, `ReadWriteOnce`, `cacheSize` (default 100Gi). Not tenant storage. |
+| `ConfigMap` `buildkit-<namespace>-config` | `buildkitd.toml` with the 30-day `exec.cachemount` GC policy. |
+| `ServiceAccount` `buildkit-<namespace>` | No RBAC, no automounted token. |
+| `CiliumNetworkPolicy` `buildkit-<namespace>` | Ingress from that tenant namespace on 1234 (plus host probes); egress DNS + `world`; RFC1918/link-local denied; no API server. |
+
+A `ValidatingAdmissionPolicy` (`cicd-buildkit-pod`, `failurePolicy: Fail`)
+restricts every pod in `tekton-builders` to the pinned image, `hostUsers:
+false`, no host namespaces/hostPath, no token, one container and a
+`buildkit-*` ServiceAccount. The namespace is Pod Security `privileged` only
+because of that policy.
+
+The shared task `buildkit-build-v1` runs in the tenant namespace as UID 65532,
+streams the context to `tcp://buildkit-<namespace>.tekton-builders.svc:1234`
+and writes the local export back to the workspace. No tenant PVC crosses the
+namespace boundary.
 
 ## RBAC
 

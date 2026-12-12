@@ -1,0 +1,133 @@
+# Release build for lost-video-game: a v* tag clones the repo and runs the
+# release Dockerfile's `export-linux` / `export-windows` stages on the tenant's
+# platform BuildKit builder. The exported folders land in
+# builds/release/<platform>/ on the workspace.
+#
+# Copy to <app-repo>/.tekton/release.yaml and adjust the TODO placeholders.
+# The task is in the shared catalog; the PipelineRun runs in the tenant
+# namespace, so both tasks are resolved with the cluster resolver.
+#
+# The tenant namespace stays `restricted`: this PipelineRun only talks gRPC to
+# its own builder (buildkit-lost-video-game) and writes the export back to its
+# workspace. The builder is created by platform/cicd/cicd-buildkit from the
+# `buildkit` block in tenant-platform/values/tenants.yaml.
+#
+# The whole PipelineRun is capped at 3h by the cluster. If a cold Linux +
+# Windows release exceeds that, split this into one PipelineRun per platform
+# (same params, one build task each).
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: lost-video-game-release-
+  annotations:
+    pipelinesascode.tekton.dev/on-event: "[push]"
+    pipelinesascode.tekton.dev/on-target-branch: "[refs/tags/v*]"
+spec:
+  taskRunTemplate:
+    podTemplate:
+      securityContext:
+        # The exported files are written by the UID-65532 build step; fsGroup
+        # makes the shared PVC writable by that identity.
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+  pipelineSpec:
+    workspaces:
+      - name: source
+      - name: basic-auth
+    tasks:
+      - name: clone
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: git-clone-v1
+            - name: namespace
+              value: tekton-pipelines
+        params:
+          - name: url
+            value: "{{ repo_url }}"
+          - name: revision
+            value: "{{ revision }}"
+          # LFS is not pulled: CI LFS egress is still blocked (see
+          # developer/docs/operations/git-lfs-nas-plan.md section 9). Generate
+          # the gitignored assets before this pipeline can produce a complete
+          # release.
+        workspaces:
+          - name: output
+            workspace: source
+          - name: basic-auth
+            workspace: basic-auth
+
+      - name: build-linux
+        runAfter: [clone]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildkit-build-v1
+            - name: namespace
+              value: tekton-pipelines
+        params:
+          - name: BUILDER_ADDR
+            value: tcp://buildkit-lost-video-game.tekton-builders.svc.cluster.local:1234
+          # TODO: confirm the release Dockerfile path in the repo.
+          - name: DOCKERFILE
+            value: docker/Dockerfile.release
+          - name: CONTEXT
+            value: .
+          - name: TARGET
+            value: export-linux
+          - name: OUTPUT
+            value: builds/release/linux-x86_64
+          - name: BUILD_ARGS
+            value: |
+              RUST_VERSION=1.99.1
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: build-windows
+        # Serialised to bound memory on the CI node; the builder cache makes the
+        # second build cheaper than a cold one.
+        runAfter: [build-linux]
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: buildkit-build-v1
+            - name: namespace
+              value: tekton-pipelines
+        params:
+          - name: BUILDER_ADDR
+            value: tcp://buildkit-lost-video-game.tekton-builders.svc.cluster.local:1234
+          # TODO: confirm the release Dockerfile path in the repo.
+          - name: DOCKERFILE
+            value: docker/Dockerfile.release
+          - name: CONTEXT
+            value: .
+          - name: TARGET
+            value: export-windows
+          - name: OUTPUT
+            value: builds/release/windows-x86_64
+          - name: BUILD_ARGS
+            value: |
+              RUST_VERSION=1.99.1
+              XWIN_ACCEPT_LICENSE=true
+        workspaces:
+          - name: source
+            workspace: source
+  workspaces:
+    # The tenant's existing 50Gi cache PVC. The registry sets
+    # concurrencyLimit: 1 because it is ReadWriteOnce, so runs serialise.
+    - name: source
+      persistentVolumeClaim:
+        claimName: lost-video-game-ci-cache
+    - name: basic-auth
+      secret:
+        secretName: "{{ git_auth_secret }}"

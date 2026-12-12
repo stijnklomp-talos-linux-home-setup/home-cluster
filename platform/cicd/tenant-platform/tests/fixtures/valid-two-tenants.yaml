@@ -23,6 +23,16 @@ tenants:
         size: 5Gi
         accessModes: [ReadWriteMany]
         storageClassName: longhorn
+    buildkit:
+      enabled: true
+      cacheSize: 20Gi
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
   - owner: acme-deploy
     namespace: acme-deploy
     tier: deploy

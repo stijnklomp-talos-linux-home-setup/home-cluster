@@ -115,6 +115,8 @@ expect_failure invalid-pvc-name "${FIXTURES}/invalid-pvc-name.yaml" "not a valid
 expect_failure multiple-tier "${FIXTURES}/invalid-multiple.yaml" "tier must be one of"
 expect_failure multiple-namespace "${FIXTURES}/invalid-multiple.yaml" "duplicate namespace"
 expect_failure multiple-repo-name "${FIXTURES}/invalid-multiple.yaml" "duplicate repo name"
+expect_failure invalid-buildkit-enabled "${FIXTURES}/invalid-buildkit-enabled.yaml" "buildkit.enabled must be a boolean"
+expect_failure invalid-buildkit-cache-size "${FIXTURES}/invalid-buildkit-cache-size.yaml" "is not a storage quantity"
 
 echo "== helmfile template =="
 if docker run --rm \

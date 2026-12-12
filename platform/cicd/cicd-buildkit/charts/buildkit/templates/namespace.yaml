@@ -1,0 +1,25 @@
+{{- if not (.Values.tenants) -}}
+{{- fail "cicd-buildkit: .Values.tenants is empty; layer tenant-platform/values/tenants.yaml in the helmfile" -}}
+{{- end -}}
+{{- $enabled := include "buildkit.enabledTenants" . | trim -}}
+{{- if not $enabled -}}
+{{- fail "cicd-buildkit: no tenant in the registry has buildkit.enabled: true" -}}
+{{- end -}}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace.name }}
+  labels:
+    app.kubernetes.io/part-of: cicd-buildkit
+    home.cluster/component: cicd-buildkit
+    # The builder needs privileged mode inside a pod user namespace, so this
+    # namespace cannot be `restricted`. admission-policy.yaml narrows it back
+    # to exactly the pinned buildkitd pod. Do NOT add home.cluster/managed=true:
+    # the tenant-platform pruner deletes managed namespaces that are not in the
+    # tenant registry.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/warn-version: latest

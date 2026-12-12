@@ -1,0 +1,70 @@
+# Defaults for the per-tenant BuildKit builder chart.
+#
+# Tenants come from the tenant registry (tenant-platform/values/tenants.yaml),
+# layered in by helmfile. Only tenants with `buildkit.enabled: true` render a
+# builder. Everything here is platform configuration.
+
+namespace:
+  name: tekton-builders
+
+image:
+  repository: moby/buildkit
+  tag: v0.35.2
+  # amd64 manifest digest of moby/buildkit:v0.35.2 (multi-arch index
+  # sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c).
+  # Re-resolve when bumping the tag.
+  digest: sha256:8733a13224e377fe2559853a728b8fe73f07aa810a159bfd8120b0e83750c483
+  pullPolicy: IfNotPresent
+
+port: 1234
+
+# Builders run on the CI node (same node the Tekton default pod template
+# prefers). The node is tainted PreferNoSchedule, not NoSchedule, so a
+# nodeSelector is enough.
+nodeSelector:
+  node-role.kubernetes.io/ci: ""
+
+tolerations: []
+
+# Fallbacks for a registry entry that enables buildkit without overriding
+# these fields.
+defaults:
+  cacheSize: 100Gi
+  storageClassName: longhorn
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "4"
+      memory: 12Gi
+
+# BuildKit garbage collection. The stock policy prunes `exec.cachemount`
+# records (RUN --mount=type=cache) after 48h, which would make every release
+# after a quiet week a cold build. The first policy keeps cache mounts for 30
+# days; the second bounds the whole store below the 100Gi volume.
+gc:
+  cacheMountKeepDuration: 720h
+  cacheMountKeepBytes: 70GB
+  allKeepDuration: 336h
+  allKeepBytes: 85GB
+
+# The namespace holds only builders, but a quota keeps a typo from filling the
+# CI node. Raise it when adding tenants.
+quota:
+  hard:
+    pods: "10"
+    requests.cpu: "8"
+    requests.memory: "16Gi"
+    limits.cpu: "16"
+    limits.memory: "32Gi"
+    persistentvolumeclaims: "10"
+    requests.storage: "500Gi"
+
+limitRange:
+  default:
+    cpu: "4"
+    memory: "12Gi"
+  defaultRequest:
+    cpu: "1"
+    memory: "2Gi"

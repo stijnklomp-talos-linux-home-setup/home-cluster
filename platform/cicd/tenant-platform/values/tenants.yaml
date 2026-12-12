@@ -20,6 +20,12 @@
 #           size: 20Gi               # required
 #           accessModes: [ReadWriteOnce]   # optional; default [ReadWriteOnce]
 #           storageClassName: longhorn     # optional; cluster default when omitted
+#       buildkit:                    # optional; platform BuildKit builder for this tenant
+#         enabled: true              # required when the block is present
+#         cacheSize: 100Gi           # optional; builder cache PVC (default 100Gi)
+#         resources:                 # optional; builder container requests/limits
+#           requests: {cpu: "1", memory: 2Gi}
+#           limits: {cpu: "4", memory: 12Gi}
 #
 # Adding a tenant: add the entry, install the public GitHub App on the owner,
 # then `helmfile -l stage=tenancy apply`. PaC auto-configure is disabled, so an
@@ -90,3 +96,19 @@ tenants:
         size: 50Gi
         accessModes: [ReadWriteOnce]
         storageClassName: longhorn
+    # Platform BuildKit builder (platform/cicd/cicd-buildkit). The builder runs
+    # in `tekton-builders` as root inside a pod user namespace; this tenant
+    # namespace stays `restricted` and only talks gRPC to its own builder.
+    # `cacheSize` is the builder's Longhorn cache volume (BuildKit root plus
+    # RUN --mount=type=cache), not tenant storage, so it does not count against
+    # the 70Gi tenant quota above.
+    buildkit:
+      enabled: true
+      cacheSize: 100Gi
+      resources:
+        requests:
+          cpu: "1"
+          memory: 2Gi
+        limits:
+          cpu: "4"
+          memory: 12Gi

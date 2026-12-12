@@ -1,0 +1,10 @@
+tenants:
+  - owner: acme
+    namespace: acme
+    tier: build
+    repos:
+      - name: widgets
+        url: https://github.com/acme/widgets
+    buildkit:
+      enabled: true
+      cacheSize: lots

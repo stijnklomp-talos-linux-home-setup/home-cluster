@@ -1,0 +1,26 @@
+{{- range $tenant := .Values.tenants }}
+{{- $buildkit := $tenant.buildkit | default dict }}
+{{- if $buildkit.enabled }}
+{{- $cacheSize := $buildkit.cacheSize | default $.Values.defaults.cacheSize }}
+---
+# BuildKit root + RUN --mount=type=cache. It lives in the platform namespace,
+# not the tenant, so it does not count against the tenant storage quota.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: buildkit-{{ $tenant.namespace }}-cache
+  namespace: {{ $.Values.namespace.name }}
+  labels:
+    app.kubernetes.io/name: buildkit
+    app.kubernetes.io/instance: buildkit-{{ $tenant.namespace }}
+    home.cluster/tenant: {{ $tenant.owner | quote }}
+    home.cluster/component: cicd-buildkit
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ $.Values.defaults.storageClassName | quote }}
+  resources:
+    requests:
+      storage: {{ $cacheSize | quote }}
+{{- end }}
+{{- end }}

@@ -34,6 +34,11 @@ releases:
     labels:
       stage: "docker-build-publish-secrets"
 
+  - name: cicd-tekton-buildkit-build
+    chart: ./charts/buildkit-build
+    labels:
+      stage: "buildkit-build"
+
   - name: cicd-tekton-gitops-yaml-bump
     chart: ./charts/gitops-yaml-bump
     labels:

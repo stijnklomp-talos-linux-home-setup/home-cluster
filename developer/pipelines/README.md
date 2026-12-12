@@ -71,6 +71,7 @@ node file, so it is part of the platform, not of a tenant namespace.
 | `terragrunt-plan-v1` / `-apply-destroy-v1` | yes | UID 65532, two PVCs OK (`coschedule: disabled`) |
 | `build-push-v1` | yes | rootless Buildah, UID 1000, Localhost seccomp |
 | `kaniko-v1` | yes | deprecated **alias** of `build-push-v1` (same spec) |
+| `buildkit-build-v1` | yes | UID 65532; the build runs on a platform builder in `tekton-builders` (privileged-in-userns, VAP-guarded) |
 | `app-release-v1` | yes | clone → build-push-v1 → optional bump |
 | `supergraph-release-v1` | yes | optional clone → `rover supergraph compose` → ConfigMap apply; UID 65532, writes into the `source` PVC |
 | `home-terraform-plans-cleanup` CronJob | yes | UID 65532 |
@@ -224,6 +225,12 @@ helmfile -l stage=npm-install-secrets apply --values values/platform.yaml
 helmfile -l stage=docker-build-publish apply
 
 helmfile -l stage=docker-build-publish-secrets apply --values values/platform.yaml
+```
+
+```sh
+# buildkit-build: buildkit-build-v1, a BuildKit build on the tenant's platform
+# builder (platform/cicd/cicd-buildkit). Apply that component first.
+helmfile -l stage=buildkit-build apply
 ```
 
 ```sh

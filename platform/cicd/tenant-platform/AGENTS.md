@@ -1,11 +1,12 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-12-05 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-12 -->
 
 # AGENTS.md (tenant-platform)
 
 PaC tenancy platform: one registry entry (`values/tenants.yaml`) renders one
 tenant namespace plus quota, LimitRange, Cilium policy, `tekton-bot` SA,
-`npm-npmrc`, Repository CRs, optional registry PVCs and developer RBAC. A cluster-wide
+`npm-npmrc`, Repository CRs, optional registry PVCs, an optional platform
+BuildKit builder (`buildkit` block) and developer RBAC. A cluster-wide
 `ValidatingAdmissionPolicy` binds every Repository CR to its namespace's
 `home.cluster/tenant` label (the `pipelines-as-code` namespace is exempt; no global CR exists today). Spec:
 `developer/docs/cicd/pipelines/tenancy/spec.md`; ADRs under
@@ -54,7 +55,7 @@ docker run --rm -v "$PWD/tenant-platform:/src" -w /src \
 | `charts/tenant-platform/templates/validate.yaml` | calls the validator; renders nothing |
 | `charts/tenant-platform/templates/namespaces.yaml` | Namespace + `home.cluster/tenant`, `home.cluster/tier`, `home.cluster/managed`, restricted PSA |
 | `charts/tenant-platform/templates/quotas.yaml` | ResourceQuota + LimitRange per tier with per-tenant overrides |
-| `charts/tenant-platform/templates/networkpolicy.yaml` | `tenant-sandbox` CiliumNetworkPolicy; API allow only for `deploy` |
+| `charts/tenant-platform/templates/networkpolicy.yaml` | `tenant-sandbox` CiliumNetworkPolicy; API allow only for `deploy`; egress to the tenant's BuildKit builder when `buildkit.enabled` |
 | `charts/tenant-platform/templates/repositories.yaml` | one Repository CR per `repos[]`, `source` provenance |
 | `charts/tenant-platform/templates/pvcs.yaml` | one PVC per `persistentVolumeClaims[]` (persistent caches; `volumeClaimTemplate` cannot persist) |
 | `charts/tenant-platform/templates/admission-policy.yaml` | cluster-wide `ValidatingAdmissionPolicy` + binding: Repository URL owner must match the namespace label; `pipelines-as-code` exempt |
@@ -80,6 +81,10 @@ docker run --rm -v "$PWD/tenant-platform:/src" -w /src \
 - A registry PVC is shared by every run in the namespace. Keep
   `concurrencyLimit: 1` for a `ReadWriteOnce` volume; use `ReadWriteMany` plus
   per-run subdirectories only when parallel runs are required.
+- A `buildkit` block is an opt-in to a platform builder in `tekton-builders`
+  (`platform/cicd/cicd-buildkit`), not a tenant object. The builder cache PVC
+  is not a tenant PVC and does not count against the tenant quota. Apply
+  `tenant-platform` before `cicd-buildkit` so the egress rule exists first.
 - A tenant namespace must never receive operator credentials (Docker Hub, GHCR,
   AWS, GitOps) or deploy credentials for a `build` tenant.
 - Do not add a Secret template to this chart. The deploy tenant's secrets,

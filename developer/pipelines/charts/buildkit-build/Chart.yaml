@@ -1,0 +1,6 @@
+apiVersion: v2
+name: buildkit-build
+description: BuildKit build task (context, cache mounts, local export) for the shared Tekton catalog
+type: application
+version: 0.1.0
+appVersion: "0.1"

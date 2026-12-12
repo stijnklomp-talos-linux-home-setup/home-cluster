@@ -153,6 +153,41 @@ bad registry does not need one render per typo. Called from validate.yaml.
 {{- end -}}
 {{- end -}}
 
+{{- if hasKey $tenant "buildkit" -}}
+{{- $buildkit := $tenant.buildkit -}}
+{{- if not (kindIs "map" $buildkit) -}}
+{{- $errors = append $errors (printf "%s: buildkit must be a map (enabled, cacheSize, resources)" $where) -}}
+{{- else -}}
+{{- if not (hasKey $buildkit "enabled") -}}
+{{- $errors = append $errors (printf "%s.buildkit.enabled is required when the buildkit block is present" $where) -}}
+{{- end -}}
+{{- if hasKey $buildkit "enabled" -}}
+{{- if not (kindIs "bool" $buildkit.enabled) -}}
+{{- $errors = append $errors (printf "%s.buildkit.enabled must be a boolean" $where) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $buildkit "cacheSize" -}}
+{{- $cacheSize := $buildkit.cacheSize | default "" | toString -}}
+{{- if not (regexMatch `^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei|K|M|G|T|P|E)?$` $cacheSize) -}}
+{{- $errors = append $errors (printf "%s.buildkit.cacheSize %q is not a storage quantity (for example 100Gi)" $where $cacheSize) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $buildkit "resources" -}}
+{{- if not (kindIs "map" $buildkit.resources) -}}
+{{- $errors = append $errors (printf "%s.buildkit.resources must be a map with requests and limits" $where) -}}
+{{- else -}}
+{{- range $section := list "requests" "limits" -}}
+{{- if hasKey $buildkit.resources $section -}}
+{{- if not (kindIs "map" (index $buildkit.resources $section)) -}}
+{{- $errors = append $errors (printf "%s.buildkit.resources.%s must be a map" $where $section) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- if hasKey $tenant "developers" -}}
 {{- if not (kindIs "slice" $tenant.developers) -}}
 {{- $errors = append $errors (printf "%s: developers must be a list of email addresses" $where) -}}

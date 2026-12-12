@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: opencode | Last updated: 2026-12-11 -->
+<!-- Managed by agent: opencode | Last updated: 2026-12-12 -->
 
 # AGENTS.md (developer/pipelines)
 
@@ -13,7 +13,7 @@ Overview of this component — see `README.md` for prose.
 | Task | Command |
 |------|---------|
 | All | `helmfile apply --values values/platform.yaml` (in this dir) |
-| Partial | `helmfile -l stage=<git-clone\|npm-install\|docker-build-publish\|gitops-yaml-bump\|app-release\|supergraph-release\|terragrunt> apply` |
+| Partial | `helmfile -l stage=<git-clone\|npm-install\|docker-build-publish\|buildkit-build\|gitops-yaml-bump\|app-release\|supergraph-release\|terragrunt> apply` |
 | Secrets releases | `helmfile -l stage=<...-secrets> apply --values values/platform.yaml` (deploy tenant namespace) |
 | Offline retire checks | `./tests/retire-single-namespace-checks.sh` (no tenant SA/ConfigMap in the catalog) |
 | Cleanup | `helmfile destroy` |
@@ -31,6 +31,7 @@ catalog.
 | `npm-install-secrets` | `npm-secret` | optional private-registry token; leave unset/empty for the public registry |
 | `docker-build-publish` | `build-push-v1` (rootless Buildah, canonical) + `kaniko-v1` (deprecated **alias**, identical spec) | runs under `restricted` with the `profiles/buildah-userns.json` Localhost seccomp profile (Talos patch: `platform/node/patches/buildah-seccomp.yaml`); no root task remains. `npm-secret` ref is `optional: true` |
 | `docker-build-publish-secrets` | `ghcr-docker-config` + `dockerhub-docker-config` | placeholders; dockerhub entry key must be `https://index.docker.io/v1/` |
+| `buildkit-build` | `buildkit-build-v1` | remote BuildKit build via `buildctl` against the tenant's platform builder (`platform/cicd/cicd-buildkit`); supports `# syntax=`, `RUN --mount=type=cache`, `--target` and local export (`OUTPUT`). Step is UID 65532 under `restricted`; the builder is the only privileged workload. `BUILD_ARGS`/`EXTRA_ARGS` are newline-separated strings (Alpine client, POSIX sh). Usage: `usage-examples/v1/release-build-pipelinerun.yaml` |
 | `gitops-yaml-bump` | `gitops-yaml-bump-v1` | **CI→CD bridge**: clones the GitOps repo (home-cluster), sets flat top-level keys (e.g. `imageTagDev=<sha>`, `imageTagStaging=v1.2.3`) in the app declaration, commits + pushes. `[skip ci]` in the commit so PaC does not re-trigger; ArgoCD's ApplicationSet syncs the env. UID 65532, `HOME=/tmp`, `safe.directory=/workspace` |
 | `gitops-yaml-bump-secrets` | `gitops-pat` | PAT with `contents:write` on the GitOps repo (used as Bearer token, not basic auth) |
 | `app-release` | `app-release-v1` pipeline | clone → build-push-v1 (rootless Buildah) → optional gitops-yaml-bump; app-facing PipelineRun examples in `usage-examples/v1/` (PR build, dev on merge to main, staging+prod record on `v*` tag). Runs under `restricted` |
@@ -59,6 +60,7 @@ into an app repo's `.tekton/` directory (or generate with
 ## Conventions & rules
 
 - **Pod Security `restricted`**: every step runs as UID/GID 65532 (the build step as UID 1000 — Buildah's `build` user), with `runAsNonRoot`, `allowPrivilegeEscalation: false` and `capabilities.drop: ["ALL"]`. No `privileged`, host namespaces, host paths or added capabilities anywhere; `kaniko-v1` is a deprecated alias of the same rootless task. All steps use `RuntimeDefault` seccomp except the Buildah step, which uses the `profiles/buildah-userns.json` Localhost profile.
+- **`buildkit-build-v1` is the exception in topology, not in the tenant namespace**: its step still runs as UID 65532 under `restricted`, but the actual build happens on a platform builder in `tekton-builders` (`hostUsers: false` + `privileged`, VAP-guarded). Never mount a tenant PVC into the builder and never add the builder to a tenant namespace. The builder list comes from the `buildkit` block in the tenant registry.
 - **The build seccomp profile is a node prerequisite**: the stock `RuntimeDefault` profile blocks `unshare(CLONE_NEWUSER)` (EPERM), so rootless builds need `user.max_user_namespaces=15000` on the nodes **and** `/var/lib/kubelet/seccomp/profiles/buildah-userns.json`. Source + Talos patch: `platform/node/patches/buildah-seccomp.yaml` (staged with `--mode=staged`, applied at the next reboot). The profile is the default allowlist plus namespace/mount/chroot syscalls, not `Unconfined`, and only build pods use it.
 - **Tekton must set `pipeline.set-security-context: "true"`** in the `TektonConfig` (operator repo) — without it Tekton's injected `prepare`/`place-scripts`/`working-dir-initializer` containers have no securityContext and PSA rejects every restricted TaskRun. It is live on the home cluster; keep it in the operator config.
 - Every PipelineRun that binds a PVC workspace sets `podTemplate.securityContext.fsGroup: 65532` (and `fsGroupChangePolicy: OnRootMismatch`) so all steps can write to the shared volume. `source` workspaces are PVCs, not host paths.

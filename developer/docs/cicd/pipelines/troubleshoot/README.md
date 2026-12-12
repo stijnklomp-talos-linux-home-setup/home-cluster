@@ -9,3 +9,7 @@
 - oauth2-proxy login loop: check `oauth2-proxy-secret` values (client-id/secret, cookie-secret) and that the Cognito app client's callback URLs match the ingress host.
 - Pinniped `helm upgrade` re-run needed after first install (CA secret lookup — see `home-sso-auth-rbac` README).
 - Plan apply fails with "Plan file not found": plan and apply must reference the same `plan-key` result.
+- `buildkit-build-v1` fails with `connection refused`/`no route to host` to `buildkit-<tenant>.tekton-builders.svc:1234`: the builder is not ready (`kubectl -n tekton-builders get pods,pvc`) or the tenant is missing the `buildkit` block / egress rule. Apply `tenant-platform`, then `cicd-buildkit`. See `platform/cicd/cicd-buildkit/README.md`.
+- BuildKit builder CrashLoopBackOff with `failed to set MOUNT_ATTR_IDMAP` / mount errors: the pod uses `hostUsers: false`, so every volume filesystem must support idmapped mounts (Linux 6.3+; xfs/ext4/tmpfs are fine, NFS is not). Check `kubectl -n tekton-builders describe pod`.
+- BuildKit build is cold every time: the builder cache PVC is gone or was pruned. Check `buildkit-<tenant>-cache` exists and the 30-day GC policy in `buildkit-<tenant>-config`; deleting the registry entry deletes the cache.
+- `buildkit-build-v1` rejects `OUTPUT` (`must be a subdirectory` / `outside the source workspace`): pass a relative path like `builds/release/linux-x86_64`, never `.` or an absolute path.

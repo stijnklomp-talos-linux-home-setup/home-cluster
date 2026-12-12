@@ -13,6 +13,13 @@ verdaccio:
   namespace: verdaccio
   port: 4873
 
+# The platform BuildKit builder namespace (platform/cicd/cicd-buildkit). A
+# tenant with a `buildkit` block in the registry gets an egress allowance to
+# its own builder here; the builder itself is rendered by that component.
+buildkit:
+  namespace: tekton-builders
+  port: 1234
+
 npmrc:
   # Keep the body identical to the ConfigMap the shared npm-install chart used
   # in tekton-pipelines (read from the live cluster on 2026-10-24). The

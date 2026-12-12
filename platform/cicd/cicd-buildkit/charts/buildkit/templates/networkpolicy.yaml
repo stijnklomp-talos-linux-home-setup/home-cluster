@@ -1,0 +1,70 @@
+# Default deny for the whole builder namespace. The per-tenant policies below
+# are additive: they allow only their own tenant to reach gRPC and only the
+# internet/DNS for pulls. No API-server egress, no LAN.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: buildkit-default-deny
+  namespace: {{ .Values.namespace.name }}
+spec:
+  endpointSelector: {}
+  ingress: []
+  egress: []
+{{- range $tenant := .Values.tenants }}
+{{- $buildkit := $tenant.buildkit | default dict }}
+{{- if $buildkit.enabled }}
+---
+# One tenant's builder: ingress only from that tenant's namespace (plus host
+# probes), egress only DNS + internet. The owner label on the selector means a
+# tenant can never reach another tenant's builder, even if the tenant
+# namespace label were changed by mistake.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: buildkit-{{ $tenant.namespace }}
+  namespace: {{ $.Values.namespace.name }}
+spec:
+  description: >-
+    BuildKit builder for tenant {{ $tenant.owner }}: gRPC from the tenant
+    namespace only; egress DNS and the public internet; RFC1918 and
+    link-local denied.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: buildkit
+      home.cluster/tenant: {{ $tenant.owner | quote }}
+  ingress:
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: {{ $.Values.port | quote }}
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $tenant.namespace | quote }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.port | quote }}
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+  egressDeny:
+    - toCIDR:
+        - 192.168.0.0/16
+    - toCIDR:
+        - 172.16.0.0/12
+    - toCIDR:
+        - 169.254.0.0/16
+{{- end }}
+{{- end }}

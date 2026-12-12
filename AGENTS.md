@@ -16,7 +16,7 @@ next to this one — never in this tree.
 - [platform/node/AGENTS.md](./platform/node/AGENTS.md) — Talos install, upgrades, node patches
 - `platform/infra/`: [terraform-base](./platform/infra/terraform-base/AGENTS.md), [terraform-remote-state](./platform/infra/terraform-remote-state/AGENTS.md), [terraform-cognito-federation](./platform/infra/terraform-cognito-federation/AGENTS.md), [terraform-home-talos](./platform/infra/terraform-home-talos/AGENTS.md)
 - [platform/cluster/AGENTS.md](./platform/cluster/AGENTS.md) — base layer, plus `home-cilium/`, `home-metallb/`, `home-cert-manager/`, `home-longhorn/`, `home-istio/` (ambient mesh + internal edge Gateway), `home-git-lfs/` (LFS objects on the NAS), `home-cloudflare-tunnel/` (public edge)
-- [platform/cicd/AGENTS.md](./platform/cicd/AGENTS.md) — plus `cicd-tekton-operator/`, `cicd-tekton-pipelines-as-code/`, `cicd-verdaccio/`, `cicd-argocd/`, `tenant-platform/` (the tenant registry)
+- [platform/cicd/AGENTS.md](./platform/cicd/AGENTS.md) — plus `cicd-tekton-operator/`, `cicd-tekton-pipelines-as-code/`, `cicd-verdaccio/`, `cicd-buildkit/`, `cicd-argocd/`, `tenant-platform/` (the tenant registry)
 - [platform/gitops/AGENTS.md](./platform/gitops/AGENTS.md) — ApplicationSets, bootstrap, environment model
 
 **Developer**

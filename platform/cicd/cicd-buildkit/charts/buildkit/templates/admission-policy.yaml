@@ -1,0 +1,67 @@
+{{/*
+The namespace is Pod Security `privileged` because buildkitd needs privileged
+mode. This policy is what keeps that from becoming a general privileged-pod
+playground: a pod in `tekton-builders` must be the pinned buildkitd image,
+inside a pod user namespace (hostUsers: false), with no host namespaces, no
+hostPath, no API token, a single container and a buildkit-* ServiceAccount.
+
+`failurePolicy: Fail` on purpose: a broken policy must block writes, not admit
+them.
+*/}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cicd-buildkit-pod
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+        scope: Namespaced
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace.name | quote }}
+  validations:
+    - expression: "has(object.spec.hostUsers) && object.spec.hostUsers == false"
+      message: >-
+        buildkit pods must set hostUsers: false (root is only allowed inside a
+        pod user namespace)
+    - expression: >-
+        !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
+        !(has(object.spec.hostPID) && object.spec.hostPID) &&
+        !(has(object.spec.hostIPC) && object.spec.hostIPC)
+      message: buildkit pods must not use host namespaces
+    - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))"
+      message: buildkit pods must not mount hostPath volumes
+    - expression: "has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false"
+      message: "buildkit pods must set automountServiceAccountToken: false"
+    - expression: "object.spec.serviceAccountName.startsWith('buildkit-')"
+      message: buildkit pods must use a buildkit-* ServiceAccount
+    - expression: "object.spec.containers.size() == 1"
+      message: buildkit pods must have exactly one container
+    - expression: >-
+        (!has(object.spec.initContainers) || object.spec.initContainers.size() == 0) &&
+        (!has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.size() == 0)
+      message: buildkit pods must not add init or ephemeral containers
+    - expression: >-
+        object.spec.containers[0].image == {{ include "buildkit.image" . | quote }}
+      message: >-
+        buildkit pods must run the pinned buildkitd image
+        ({{ include "buildkit.image" . }})
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cicd-buildkit-pod
+spec:
+  policyName: cicd-buildkit-pod
+  validationActions:
+    - Deny

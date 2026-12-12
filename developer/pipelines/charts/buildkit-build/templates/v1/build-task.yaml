@@ -1,0 +1,197 @@
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: buildkit-build-v1
+  namespace: tekton-pipelines
+  labels:
+    app.kubernetes.io/version: "0.1"
+  annotations:
+    tekton.dev/pipelines.minVersion: "1.0.0"
+    tekton.dev/categories: Image Build
+    tekton.dev/tags: image-build,buildkit
+    tekton.dev/displayName: "Build a Dockerfile with a platform BuildKit builder"
+    tekton.dev/platforms: "linux/amd64"
+    tekton.dev/description: >-
+      Builds a Dockerfile on a platform-owned, per-tenant BuildKit daemon and
+      writes the result back to the source workspace. Supports
+      `# syntax=`, `RUN --mount=type=cache`, multi-stage targets and the local
+      exporter (`FROM scratch AS export-*` + `OUTPUT`), the features
+      `docker build --output` exposes. The step runs under Pod Security
+      `restricted`; only the builder in `tekton-builders` is privileged.
+spec:
+  description: >-
+    Builds a Dockerfile with a remote BuildKit builder (`buildctl`), streaming
+    the context from this pod and exporting the result into the `source`
+    workspace.
+
+    The task never mounts a tenant PVC into the builder and the builder cannot
+    reach the Kubernetes API or the LAN. The builder is selected by
+    `BUILDER_ADDR` (for example
+    `tcp://buildkit-lost-video-game.tekton-builders.svc.cluster.local:1234`);
+    a tenant may only reach its own builder (CiliumNetworkPolicy in
+    `platform/cicd/cicd-buildkit`).
+
+    `OUTPUT` is a directory inside the `source` workspace. It is created if
+    needed and its previous contents are removed by the exporter
+    (`mode=delete`), so it must not be the workspace root. Paths must be
+    relative and must not contain `..`.
+
+    `BUILD_ARGS` and `EXTRA_ARGS` are newline-separated strings, not arrays:
+    the client image is Alpine and has no bash, so the step is POSIX sh. One
+    entry per line.
+  params:
+    - name: BUILDER_ADDR
+      description: >-
+        gRPC address of the tenant's BuildKit builder, for example
+        tcp://buildkit-lost-video-game.tekton-builders.svc.cluster.local:1234.
+      type: string
+    - name: DOCKERFILE
+      description: Path to the Dockerfile, relative to the source workspace.
+      type: string
+      default: Dockerfile
+    - name: CONTEXT
+      description: Build context directory, relative to the source workspace.
+      type: string
+      default: .
+    - name: TARGET
+      description: >-
+        Build target stage (the `--target` of `docker build`). Empty builds the
+        final stage.
+      type: string
+      default: ""
+    - name: OUTPUT
+      description: >-
+        Directory, relative to the source workspace, that receives the local
+        export. Required. Must be a subdirectory, never the workspace root.
+      type: string
+    - name: BUILD_ARGS
+      description: >-
+        Build arguments, one KEY=VALUE per line. Each becomes
+        `--opt build-arg:KEY=VALUE`.
+      type: string
+      default: ""
+    - name: EXTRA_ARGS
+      description: >-
+        Extra raw `buildctl build` arguments, one per line, for example
+        `--opt` followed by `platform=linux/amd64`.
+      type: string
+      default: ""
+  workspaces:
+    - name: source
+      description: Holds the context, the Dockerfile and the exported output.
+  results:
+    - name: OUTPUT_DIR
+      description: Absolute path of the exported artifact inside the source workspace.
+  steps:
+    - name: build
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}@{{ .Values.image.digest }}"
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: HOME
+          value: /tmp
+        - name: TMPDIR
+          value: /tmp
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      script: |
+        #!/bin/sh
+        set -eu
+
+        fail() {
+          echo "buildkit-build-v1: $*" >&2
+          exit 1
+        }
+
+        SRC=$(cd "$(workspaces.source.path)" && pwd -P)
+
+        # Paths are workspace-relative by contract: reject absolute paths and
+        # any '..' component before touching the filesystem.
+        check_rel() {
+          case "$2" in
+            /*) fail "$1 must be relative to the source workspace (got '$2')" ;;
+          esac
+          case "/$2/" in
+            */../*) fail "$1 must not contain '..' (got '$2')" ;;
+          esac
+        }
+
+        BUILDER_ADDR="$(params.BUILDER_ADDR)"
+        [ -n "$BUILDER_ADDR" ] || fail "BUILDER_ADDR is required"
+
+        DOCKERFILE_REL="$(params.DOCKERFILE)"
+        check_rel DOCKERFILE "$DOCKERFILE_REL"
+        DOCKERFILE_ABS="$SRC/${DOCKERFILE_REL#./}"
+        [ -f "$DOCKERFILE_ABS" ] || fail "Dockerfile not found: '$DOCKERFILE_REL'"
+        DOCKERFILE_DIR=$(cd "$(dirname "$DOCKERFILE_ABS")" && pwd -P)
+        DOCKERFILE_NAME=$(basename "$DOCKERFILE_ABS")
+
+        CONTEXT_REL="$(params.CONTEXT)"
+        check_rel CONTEXT "$CONTEXT_REL"
+        CONTEXT_DIR="$SRC/${CONTEXT_REL#./}"
+        [ -d "$CONTEXT_DIR" ] || fail "context directory not found: '$CONTEXT_REL'"
+        CONTEXT_DIR=$(cd "$CONTEXT_DIR" && pwd -P)
+
+        OUTPUT_REL="$(params.OUTPUT)"
+        check_rel OUTPUT "$OUTPUT_REL"
+        case "$OUTPUT_REL" in
+          "."|"./"|"") fail "OUTPUT must be a subdirectory, not the workspace root" ;;
+        esac
+        mkdir -p "$SRC/$OUTPUT_REL"
+        OUTPUT_ABS=$(cd "$SRC/$OUTPUT_REL" && pwd -P)
+        case "$OUTPUT_ABS" in
+          "$SRC"/*) ;;
+          *) fail "OUTPUT resolves outside the source workspace: '$OUTPUT_ABS'" ;;
+        esac
+
+        TARGET_VALUE="$(params.TARGET)"
+
+        echo "buildkit-build-v1: builder=${BUILDER_ADDR}"
+        echo "  dockerfile=${DOCKERFILE_ABS}"
+        echo "  context=${CONTEXT_DIR}"
+        echo "  target=${TARGET_VALUE:-<final stage>}"
+        echo "  output=${OUTPUT_ABS}"
+
+        # Build the argument list. BUILD_ARGS and EXTRA_ARGS are newline-
+        # separated; IFS=newline keeps spaces inside a single entry and `set -f`
+        # stops glob expansion of values. Assign to a variable first: a raw
+        # multi-line substitution would split the `for ...; do` line.
+        BUILD_ARGS_VALUE="$(params.BUILD_ARGS)"
+        EXTRA_ARGS_VALUE="$(params.EXTRA_ARGS)"
+        OLD_IFS=$IFS
+        IFS='
+        '
+        set -f
+        for pair in $BUILD_ARGS_VALUE; do
+          [ -n "$pair" ] || continue
+          set -- "$@" --opt "build-arg:$pair"
+        done
+        for extra in $EXTRA_ARGS_VALUE; do
+          [ -n "$extra" ] || continue
+          set -- "$@" "$extra"
+        done
+        set +f
+        IFS=$OLD_IFS
+
+        set -- \
+          --frontend dockerfile.v0 \
+          --local "context=$CONTEXT_DIR" \
+          --local "dockerfile=$DOCKERFILE_DIR" \
+          --opt "filename=$DOCKERFILE_NAME" \
+          --output "type=local,dest=$OUTPUT_ABS,mode=delete" \
+          "$@"
+
+        if [ -n "$TARGET_VALUE" ]; then
+          set -- "$@" --opt "target=$TARGET_VALUE"
+        fi
+
+        buildctl --addr "$BUILDER_ADDR" build --progress=plain "$@"
+
+        printf '%s' "$OUTPUT_ABS" > "$(results.OUTPUT_DIR.path)"

@@ -1,0 +1,22 @@
+# BuildKit builders for the shared Tekton catalog.
+#
+# Tenants are not listed here: the registry in
+# ../tenant-platform/values/tenants.yaml is the only tenant list. A tenant gets
+# a builder by adding a `buildkit` block there and re-applying this component.
+#
+#   helmfile -l stage=buildkit apply
+#
+# Apply tenant-platform first: it renders the tenant -> builder egress rule.
+helmDefaults:
+  createNamespace: false
+  wait: true
+  timeout: 900 # 15 minutes
+
+releases:
+  - name: buildkit
+    chart: ./charts/buildkit
+    labels:
+      stage: "buildkit"
+    values:
+      - ../tenant-platform/values/tenants.yaml
+      - values/buildkit-values.yaml

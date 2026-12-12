@@ -1,0 +1,26 @@
+{{- range $tenant := .Values.tenants }}
+{{- $buildkit := $tenant.buildkit | default dict }}
+{{- if $buildkit.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildkit-{{ $tenant.namespace }}
+  namespace: {{ $.Values.namespace.name }}
+  labels:
+    app.kubernetes.io/name: buildkit
+    app.kubernetes.io/instance: buildkit-{{ $tenant.namespace }}
+    home.cluster/tenant: {{ $tenant.owner | quote }}
+    home.cluster/component: cicd-buildkit
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: buildkit
+    home.cluster/tenant: {{ $tenant.owner | quote }}
+  ports:
+    - name: grpc
+      port: {{ $.Values.port }}
+      targetPort: grpc
+      protocol: TCP
+{{- end }}
+{{- end }}

@@ -8,6 +8,7 @@ Cheat sheet: how long pipeline runs and their data stick around.
 | Logs | same as the run | read from the run's pods; nothing is archived, so copy a log out if you need it longer |
 | Per-run workspace PVC | same as the run | e.g. the cloned source; owned by the run, so deleted with it |
 | Deploy tenant PVC (`home-terraform-plans`) | volume: indefinite · plan files: cleaned automatically | lives in the deploy tenant namespace; one plan+apply pair at a time (RWO); removed after a successful apply, never-applied plans swept after ~30 days |
+| BuildKit builder cache PVC (`tekton-builders`) | volume: indefinite · cache mounts: 30 days | platform storage, not tenant storage; survives runs and pods; deleted when the tenant's `buildkit` block is removed; BuildKit GC prunes `exec.cachemount` after 30 days |
 
 **Rules of thumb**
 

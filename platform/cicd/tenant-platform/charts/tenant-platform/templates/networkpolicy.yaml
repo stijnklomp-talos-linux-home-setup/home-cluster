@@ -1,4 +1,5 @@
 {{- range $tenant := .Values.tenants }}
+{{- $buildkit := $tenant.buildkit | default dict }}
 ---
 # Default-deny sandbox for one tenant namespace. Egress is allowed only to
 # cluster DNS, Verdaccio and the public internet (`build`), plus the Kubernetes
@@ -40,6 +41,20 @@ spec:
               protocol: TCP
     - toEntities:
         - world
+{{- if $buildkit.enabled }}
+    # Platform BuildKit builder for this tenant (platform/cicd/cicd-buildkit).
+    # The builder pod carries the owner label, so tenant A cannot reach
+    # tenant B's builder even if another one exists in the namespace.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $.Values.buildkit.namespace | quote }}
+            k8s:app.kubernetes.io/name: buildkit
+            k8s:home.cluster/tenant: {{ $tenant.owner | quote }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.buildkit.port | quote }}
+              protocol: TCP
+{{- end }}
 {{- if eq $tenant.tier "deploy" }}
     - toEntities:
         - kube-apiserver
